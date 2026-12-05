@@ -1,0 +1,126 @@
+scenario,trial,initial_url,expected_status,actual_status,status_matched,outcome_correct,expected_hops,actual_hops,url_changed,domain_changed,used_get_fallback,final_url,elapsed_ms,error
+direct_200,0,http://127.0.0.1:59477/direct?t=0,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=0,15.877699999691686,
+direct_200,1,http://127.0.0.1:59477/direct?t=1,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=1,28.26719999939087,
+direct_200,2,http://127.0.0.1:59477/direct?t=2,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=2,30.699800001457334,
+direct_200,3,http://127.0.0.1:59477/direct?t=3,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=3,30.865799999446608,
+direct_200,4,http://127.0.0.1:59477/direct?t=4,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=4,31.174499999906402,
+direct_200,5,http://127.0.0.1:59477/direct?t=5,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=5,6.669900001725182,
+direct_200,6,http://127.0.0.1:59477/direct?t=6,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=6,6.690100002742838,
+direct_200,7,http://127.0.0.1:59477/direct?t=7,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=7,18.132699999114266,
+direct_200,8,http://127.0.0.1:59477/direct?t=8,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=8,6.749399999534944,
+direct_200,9,http://127.0.0.1:59477/direct?t=9,direct,direct,True,True,0,0,False,False,False,http://127.0.0.1:59477/direct?t=9,6.2596000025223475,
+shortener_1hop_301,0,http://127.0.0.1:59477/short1?t=0,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=0&src=short1,47.834500001044944,
+shortener_1hop_301,1,http://127.0.0.1:59477/short1?t=1,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=1&src=short1,31.691899999714224,
+shortener_1hop_301,2,http://127.0.0.1:59477/short1?t=2,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=2&src=short1,61.729100001684856,
+shortener_1hop_301,3,http://127.0.0.1:59477/short1?t=3,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=3&src=short1,9.286500000598608,
+shortener_1hop_301,4,http://127.0.0.1:59477/short1?t=4,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=4&src=short1,6.70910000189906,
+shortener_1hop_301,5,http://127.0.0.1:59477/short1?t=5,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=5&src=short1,5.433300000731833,
+shortener_1hop_301,6,http://127.0.0.1:59477/short1?t=6,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=6&src=short1,33.733500000380445,
+shortener_1hop_301,7,http://127.0.0.1:59477/short1?t=7,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=7&src=short1,6.402999999409076,
+shortener_1hop_301,8,http://127.0.0.1:59477/short1?t=8,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=8&src=short1,23.57050000136951,
+shortener_1hop_301,9,http://127.0.0.1:59477/short1?t=9,expanded,expanded,True,True,1,1,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=9&src=short1,25.5544000028749,
+shortener_2hop_302_307,0,http://127.0.0.1:59477/short2?t=0,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=0&src=short2,38.88350000124774,
+shortener_2hop_302_307,1,http://127.0.0.1:59477/short2?t=1,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=1&src=short2,20.890800002234755,
+shortener_2hop_302_307,2,http://127.0.0.1:59477/short2?t=2,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=2&src=short2,16.60460000130115,
+shortener_2hop_302_307,3,http://127.0.0.1:59477/short2?t=3,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=3&src=short2,34.62329999820213,
+shortener_2hop_302_307,4,http://127.0.0.1:59477/short2?t=4,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=4&src=short2,59.58160000227508,
+shortener_2hop_302_307,5,http://127.0.0.1:59477/short2?t=5,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=5&src=short2,30.530399999406654,
+shortener_2hop_302_307,6,http://127.0.0.1:59477/short2?t=6,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=6&src=short2,78.83339999898453,
+shortener_2hop_302_307,7,http://127.0.0.1:59477/short2?t=7,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=7&src=short2,49.982500000623986,
+shortener_2hop_302_307,8,http://127.0.0.1:59477/short2?t=8,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=8&src=short2,58.095199998206226,
+shortener_2hop_302_307,9,http://127.0.0.1:59477/short2?t=9,expanded,expanded,True,True,2,2,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=9&src=short2,46.33000000103493,
+multi_hop_5hop_chain,0,http://127.0.0.1:59477/chain4/0?t=0,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=0&src=chain4,147.5946999998996,
+multi_hop_5hop_chain,1,http://127.0.0.1:59477/chain4/0?t=1,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=1&src=chain4,80.81139999922016,
+multi_hop_5hop_chain,2,http://127.0.0.1:59477/chain4/0?t=2,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=2&src=chain4,50.0979999997071,
+multi_hop_5hop_chain,3,http://127.0.0.1:59477/chain4/0?t=3,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=3&src=chain4,46.27930000060587,
+multi_hop_5hop_chain,4,http://127.0.0.1:59477/chain4/0?t=4,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=4&src=chain4,48.46999999790569,
+multi_hop_5hop_chain,5,http://127.0.0.1:59477/chain4/0?t=5,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=5&src=chain4,76.72979999915697,
+multi_hop_5hop_chain,6,http://127.0.0.1:59477/chain4/0?t=6,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=6&src=chain4,65.39000000339001,
+multi_hop_5hop_chain,7,http://127.0.0.1:59477/chain4/0?t=7,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=7&src=chain4,94.17840000241995,
+multi_hop_5hop_chain,8,http://127.0.0.1:59477/chain4/0?t=8,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=8&src=chain4,97.11160000006203,
+multi_hop_5hop_chain,9,http://127.0.0.1:59477/chain4/0?t=9,expanded,expanded,True,True,5,5,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=9&src=chain4,66.15469999815105,
+qsecr_deep_11hop_chain,0,http://127.0.0.1:59477/chain11/0?t=0,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=0&src=chain11,87.7701999997953,
+qsecr_deep_11hop_chain,1,http://127.0.0.1:59477/chain11/0?t=1,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=1&src=chain11,58.51240000265534,
+qsecr_deep_11hop_chain,2,http://127.0.0.1:59477/chain11/0?t=2,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=2&src=chain11,59.48580000040238,
+qsecr_deep_11hop_chain,3,http://127.0.0.1:59477/chain11/0?t=3,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=3&src=chain11,173.18489999888698,
+qsecr_deep_11hop_chain,4,http://127.0.0.1:59477/chain11/0?t=4,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=4&src=chain11,297.4811999993108,
+qsecr_deep_11hop_chain,5,http://127.0.0.1:59477/chain11/0?t=5,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=5&src=chain11,143.966100000398,
+qsecr_deep_11hop_chain,6,http://127.0.0.1:59477/chain11/0?t=6,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=6&src=chain11,138.33440000234987,
+qsecr_deep_11hop_chain,7,http://127.0.0.1:59477/chain11/0?t=7,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=7&src=chain11,47.0000000022992,
+qsecr_deep_11hop_chain,8,http://127.0.0.1:59477/chain11/0?t=8,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=8&src=chain11,150.95849999852362,
+qsecr_deep_11hop_chain,9,http://127.0.0.1:59477/chain11/0?t=9,expanded,expanded,True,True,11,12,True,False,False,http://127.0.0.1:59477/landing/phish-login?t=9&src=chain11,86.65520000067772,
+qsecr_direct_file_ext_apk,0,http://127.0.0.1:59477/downloads/payload.apk?t=0,direct_file_extension,direct_file_extension,True,True,0,0,False,False,False,http://127.0.0.1:59477/downloads/payload.apk?t=0,0.07470000127796084,
+qsecr_direct_file_ext_apk,1,http://127.0.0.1:59477/downloads/payload.apk?t=1,direct_file_extension,direct_file_extension,True,True,0,0,False,False,False,http://127.0.0.1:59477/downloads/payload.apk?t=1,0.07530000220867805,
+qsecr_direct_file_ext_apk,2,http://127.0.0.1:59477/downloads/payload.apk?t=2,direct_file_extension,direct_file_extension,True,True,0,0,False,False,False,http://127.0.0.1:59477/downloads/payload.apk?t=2,0.0565999980608467,
+qsecr_direct_file_ext_apk,3,http://127.0.0.1:59477/downloads/payload.apk?t=3,direct_file_extension,direct_file_extension,True,True,0,0,False,False,False,http://127.0.0.1:59477/downloads/payload.apk?t=3,0.04160000025876798,
+qsecr_direct_file_ext_apk,4,http://127.0.0.1:59477/downloads/payload.apk?t=4,direct_file_extension,direct_file_extension,True,True,0,0,False,False,False,http://127.0.0.1:59477/downloads/payload.apk?t=4,0.03769999966607429,
+head_405_get_fallback,0,http://127.0.0.1:59477/nohead?t=0,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=0&src=nohead,14.113899997028057,
+head_405_get_fallback,1,http://127.0.0.1:59477/nohead?t=1,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=1&src=nohead,8.536399996955879,
+head_405_get_fallback,2,http://127.0.0.1:59477/nohead?t=2,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=2&src=nohead,9.817099999054335,
+head_405_get_fallback,3,http://127.0.0.1:59477/nohead?t=3,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=3&src=nohead,8.530300001439173,
+head_405_get_fallback,4,http://127.0.0.1:59477/nohead?t=4,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=4&src=nohead,9.84470000184956,
+head_405_get_fallback,5,http://127.0.0.1:59477/nohead?t=5,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=5&src=nohead,26.078200000483776,
+head_405_get_fallback,6,http://127.0.0.1:59477/nohead?t=6,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=6&src=nohead,9.054500002093846,
+head_405_get_fallback,7,http://127.0.0.1:59477/nohead?t=7,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=7&src=nohead,9.57879999987199,
+head_405_get_fallback,8,http://127.0.0.1:59477/nohead?t=8,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=8&src=nohead,8.00149999849964,
+head_405_get_fallback,9,http://127.0.0.1:59477/nohead?t=9,expanded,expanded,True,True,1,1,True,False,True,http://127.0.0.1:59477/landing/phish-login?t=9&src=nohead,9.133199997449992,
+cross_host_domain_shift,0,http://localhost:59477/crosshost?t=0,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=0&src=crosshost,393.4951000010187,
+cross_host_domain_shift,1,http://localhost:59477/crosshost?t=1,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=1&src=crosshost,397.23919999960344,
+cross_host_domain_shift,2,http://localhost:59477/crosshost?t=2,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=2&src=crosshost,373.42420000277343,
+cross_host_domain_shift,3,http://localhost:59477/crosshost?t=3,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=3&src=crosshost,387.0518000003358,
+cross_host_domain_shift,4,http://localhost:59477/crosshost?t=4,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=4&src=crosshost,397.27639999910025,
+cross_host_domain_shift,5,http://localhost:59477/crosshost?t=5,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=5&src=crosshost,359.3148999971163,
+cross_host_domain_shift,6,http://localhost:59477/crosshost?t=6,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=6&src=crosshost,427.5429000008444,
+cross_host_domain_shift,7,http://localhost:59477/crosshost?t=7,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=7&src=crosshost,396.4130999993358,
+cross_host_domain_shift,8,http://localhost:59477/crosshost?t=8,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=8&src=crosshost,360.80569999830914,
+cross_host_domain_shift,9,http://localhost:59477/crosshost?t=9,expanded,expanded,True,True,1,1,True,True,False,http://127.0.0.1:59477/landing/phish-login?t=9&src=crosshost,409.0926999997464,
+redirect_loop,0,http://127.0.0.1:59477/loop-a?t=0,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=0,21.50959999926272,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=0
+redirect_loop,1,http://127.0.0.1:59477/loop-a?t=1,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=1,7.587799998873379,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=1
+redirect_loop,2,http://127.0.0.1:59477/loop-a?t=2,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=2,45.19260000233771,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=2
+redirect_loop,3,http://127.0.0.1:59477/loop-a?t=3,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=3,6.283599999733269,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=3
+redirect_loop,4,http://127.0.0.1:59477/loop-a?t=4,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=4,32.574900000327034,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=4
+redirect_loop,5,http://127.0.0.1:59477/loop-a?t=5,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=5,8.565200001612538,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=5
+redirect_loop,6,http://127.0.0.1:59477/loop-a?t=6,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=6,27.745100000174716,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=6
+redirect_loop,7,http://127.0.0.1:59477/loop-a?t=7,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=7,6.588300002476899,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=7
+redirect_loop,8,http://127.0.0.1:59477/loop-a?t=8,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=8,24.686900000233436,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=8
+redirect_loop,9,http://127.0.0.1:59477/loop-a?t=9,loop_detected,loop_detected,True,True,2,2,False,False,False,http://127.0.0.1:59477/loop-a?t=9,8.497900002112146,Redirect loop detected at http://127.0.0.1:59477/loop-a?t=9
+excessive_hops_gt12,0,http://127.0.0.1:59477/deep/0?t=0,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,56.70570000074804,Redirect limit exceeded (12)
+excessive_hops_gt12,1,http://127.0.0.1:59477/deep/0?t=1,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,156.1136999989685,Redirect limit exceeded (12)
+excessive_hops_gt12,2,http://127.0.0.1:59477/deep/0?t=2,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,37.27210000215564,Redirect limit exceeded (12)
+excessive_hops_gt12,3,http://127.0.0.1:59477/deep/0?t=3,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,42.96790000080364,Redirect limit exceeded (12)
+excessive_hops_gt12,4,http://127.0.0.1:59477/deep/0?t=4,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,141.5391999980784,Redirect limit exceeded (12)
+excessive_hops_gt12,5,http://127.0.0.1:59477/deep/0?t=5,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,61.48120000216295,Redirect limit exceeded (12)
+excessive_hops_gt12,6,http://127.0.0.1:59477/deep/0?t=6,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,55.762700001650956,Redirect limit exceeded (12)
+excessive_hops_gt12,7,http://127.0.0.1:59477/deep/0?t=7,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,180.93700000099489,Redirect limit exceeded (12)
+excessive_hops_gt12,8,http://127.0.0.1:59477/deep/0?t=8,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,46.58700000072713,Redirect limit exceeded (12)
+excessive_hops_gt12,9,http://127.0.0.1:59477/deep/0?t=9,max_redirects_exceeded,max_redirects_exceeded,True,True,12,12,False,False,False,,35.96620000098483,Redirect limit exceeded (12)
+ssrf_private_ip_hop,0,http://127.0.0.1:59477/ssrf-private?t=0,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.48880000092322,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,1,http://127.0.0.1:59477/ssrf-private?t=1,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.3148000002256595,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,2,http://127.0.0.1:59477/ssrf-private?t=2,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.5083000002487097,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,3,http://127.0.0.1:59477/ssrf-private?t=3,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.583400000934489,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,4,http://127.0.0.1:59477/ssrf-private?t=4,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.2773999992059544,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,5,http://127.0.0.1:59477/ssrf-private?t=5,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.4605000000738073,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,6,http://127.0.0.1:59477/ssrf-private?t=6,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.4675000024435576,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,7,http://127.0.0.1:59477/ssrf-private?t=7,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.2608000001346227,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,8,http://127.0.0.1:59477/ssrf-private?t=8,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.064500000618864,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+ssrf_private_ip_hop,9,http://127.0.0.1:59477/ssrf-private?t=9,ssrf_blocked,ssrf_blocked,True,True,1,1,False,False,False,,3.4140999996452592,Blocked non-public destination IP (SSRF protection): 169.254.169.254
+unsafe_missing_location,0,http://127.0.0.1:59477/missing-loc?t=0,missing_location,missing_location,True,True,0,0,False,False,False,,3.5321000032126904,HTTP 302 redirect missing Location header
+unsafe_missing_location,1,http://127.0.0.1:59477/missing-loc?t=1,missing_location,missing_location,True,True,0,0,False,False,False,,2.745999998296611,HTTP 302 redirect missing Location header
+unsafe_missing_location,2,http://127.0.0.1:59477/missing-loc?t=2,missing_location,missing_location,True,True,0,0,False,False,False,,2.6180000022577588,HTTP 302 redirect missing Location header
+unsafe_missing_location,3,http://127.0.0.1:59477/missing-loc?t=3,missing_location,missing_location,True,True,0,0,False,False,False,,2.810899997712113,HTTP 302 redirect missing Location header
+unsafe_missing_location,4,http://127.0.0.1:59477/missing-loc?t=4,missing_location,missing_location,True,True,0,0,False,False,False,,3.214199998183176,HTTP 302 redirect missing Location header
+unsafe_js_scheme_redirect,0,http://127.0.0.1:59477/bad-scheme?t=0,blocked_redirect_scheme,blocked_redirect_scheme,True,True,0,0,False,False,False,,13.995599998452235,Blocked unsafe redirect target (javascript:alert(1)): unsupported_scheme_javascript
+unsafe_js_scheme_redirect,1,http://127.0.0.1:59477/bad-scheme?t=1,blocked_redirect_scheme,blocked_redirect_scheme,True,True,0,0,False,False,False,,15.481800000998192,Blocked unsafe redirect target (javascript:alert(1)): unsupported_scheme_javascript
+unsafe_js_scheme_redirect,2,http://127.0.0.1:59477/bad-scheme?t=2,blocked_redirect_scheme,blocked_redirect_scheme,True,True,0,0,False,False,False,,3.2226000002992805,Blocked unsafe redirect target (javascript:alert(1)): unsupported_scheme_javascript
+unsafe_js_scheme_redirect,3,http://127.0.0.1:59477/bad-scheme?t=3,blocked_redirect_scheme,blocked_redirect_scheme,True,True,0,0,False,False,False,,28.78179999970598,Blocked unsafe redirect target (javascript:alert(1)): unsupported_scheme_javascript
+unsafe_js_scheme_redirect,4,http://127.0.0.1:59477/bad-scheme?t=4,blocked_redirect_scheme,blocked_redirect_scheme,True,True,0,0,False,False,False,,24.77020000151242,Blocked unsafe redirect target (javascript:alert(1)): unsupported_scheme_javascript
+slow_timeout,0,http://127.0.0.1:59477/slow?t=0,timeout,timeout,True,True,0,0,False,False,False,,373.78000000171596,"HTTP request timed out: HTTPConnectionPool(host='127.0.0.1', port=59477): Read timed out. (read timeout=0.35)"
+slow_timeout,1,http://127.0.0.1:59477/slow?t=1,timeout,timeout,True,True,0,0,False,False,False,,362.162299999909,"HTTP request timed out: HTTPConnectionPool(host='127.0.0.1', port=59477): Read timed out. (read timeout=0.35)"
+slow_timeout,2,http://127.0.0.1:59477/slow?t=2,timeout,timeout,True,True,0,0,False,False,False,,374.7929999990447,"HTTP request timed out: HTTPConnectionPool(host='127.0.0.1', port=59477): Read timed out. (read timeout=0.35)"
+slow_timeout,3,http://127.0.0.1:59477/slow?t=3,timeout,timeout,True,True,0,0,False,False,False,,358.68960000152583,"HTTP request timed out: HTTPConnectionPool(host='127.0.0.1', port=59477): Read timed out. (read timeout=0.35)"
+slow_timeout,4,http://127.0.0.1:59477/slow?t=4,timeout,timeout,True,True,0,0,False,False,False,,360.5435000026773,"HTTP request timed out: HTTPConnectionPool(host='127.0.0.1', port=59477): Read timed out. (read timeout=0.35)"
+ssrf_default_loopback_guard,0,http://127.0.0.1:59477/short1?t=0,ssrf_blocked,ssrf_blocked,True,True,0,0,False,False,False,,0.5209000009926967,Blocked non-public destination IP (SSRF protection): 127.0.0.1
+ssrf_default_loopback_guard,1,http://127.0.0.1:59477/short1?t=1,ssrf_blocked,ssrf_blocked,True,True,0,0,False,False,False,,0.16939999841270037,Blocked non-public destination IP (SSRF protection): 127.0.0.1
+ssrf_default_loopback_guard,2,http://127.0.0.1:59477/short1?t=2,ssrf_blocked,ssrf_blocked,True,True,0,0,False,False,False,,0.13310000213095918,Blocked non-public destination IP (SSRF protection): 127.0.0.1
+ssrf_default_loopback_guard,3,http://127.0.0.1:59477/short1?t=3,ssrf_blocked,ssrf_blocked,True,True,0,0,False,False,False,,0.12209999840706587,Blocked non-public destination IP (SSRF protection): 127.0.0.1
+ssrf_default_loopback_guard,4,http://127.0.0.1:59477/short1?t=4,ssrf_blocked,ssrf_blocked,True,True,0,0,False,False,False,,0.12179999976069666,Blocked non-public destination IP (SSRF protection): 127.0.0.1

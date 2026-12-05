@@ -1,0 +1,11 @@
+pipeline,condition,n_samples,qr_decode_rate,true_destination_recovery_rate,mean_total_ms
+baseline_opencv_no_expand,clean,7,1.0,0.14285714285714285,27.41270000011095
+baseline_opencv_no_expand,low_res,7,0.0,0.0,6.809071428766141
+baseline_opencv_no_expand,low_contrast,7,1.0,0.14285714285714285,10.099057141945066
+baseline_opencv_no_expand,rotated_perspective,7,1.0,0.14285714285714285,9.503314286121167
+proposed_multistage_with_expand,clean,7,1.0,1.0,107.09994285727069
+proposed_multistage_with_expand,low_res,7,1.0,1.0,144.52847142872218
+proposed_multistage_with_expand,low_contrast,7,1.0,1.0,135.48128571398723
+proposed_multistage_with_expand,rotated_perspective,7,1.0,1.0,118.40781428535203
+baseline_opencv_no_expand,OVERALL,28,0.75,0.10714285714285714,13.45603571423583
+proposed_multistage_with_expand,OVERALL,28,1.0,1.0,126.37937857133304

@@ -1,0 +1,396 @@
+{
+  "started_at_utc": "2026-11-28T16:53:39.887994+00:00",
+  "completed_at_utc": "2026-11-28T16:54:04.353887+00:00",
+  "seed": 42,
+  "python": "3.13.3 (tags/v3.13.3:6280bb5, Apr  8 2025, 14:47:33) [MSC v.1943 64 bit (AMD64)]",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "qr_decoding_stage_counts_multistage": {
+    "stage1_opencv_raw": 101,
+    "stage3_opencv_upscale_sharpen": 11,
+    "stage2_opencv_clahe_otsu": 8
+  },
+  "qr_decoding_summary": [
+    {
+      "mode": "opencv_raw",
+      "condition": "clean",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 15.925135000361479,
+      "p95_ms": 30.981495000742154
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "low_res",
+      "n_images": 20,
+      "decode_rate": 0.1,
+      "exact_url_recovery_rate": 0.1,
+      "mean_ms": 8.337684999787598,
+      "p95_ms": 9.733530001540203
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "gaussian_blur",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 18.934694999734347,
+      "p95_ms": 46.62825999876077
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "low_contrast",
+      "n_images": 20,
+      "decode_rate": 0.95,
+      "exact_url_recovery_rate": 0.95,
+      "mean_ms": 19.961979999789037,
+      "p95_ms": 45.947580000574845
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "rotated_perspective",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 10.214199999973061,
+      "p95_ms": 12.355675000253541
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "occluded_noise",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 19.252159999814467,
+      "p95_ms": 54.37490000203981
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "ALL_URL_IMAGES",
+      "n_images": 120,
+      "decode_rate": 0.8416666666666667,
+      "exact_url_recovery_rate": 0.8416666666666667,
+      "mean_ms": 15.437642499909998,
+      "p95_ms": 44.12227500070003
+    },
+    {
+      "mode": "opencv_raw",
+      "condition": "NEGATIVE_CONTROLS",
+      "n_images": 10,
+      "decode_rate": 0.5,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 13.668919999327045,
+      "p95_ms": 34.602639998593034
+    },
+    {
+      "mode": "multistage",
+      "condition": "clean",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 10.90178500071488,
+      "p95_ms": 12.173484999948414
+    },
+    {
+      "mode": "multistage",
+      "condition": "low_res",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 32.04316999981529,
+      "p95_ms": 67.48066499931159
+    },
+    {
+      "mode": "multistage",
+      "condition": "gaussian_blur",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 18.44184499968833,
+      "p95_ms": 49.630905000958606
+    },
+    {
+      "mode": "multistage",
+      "condition": "low_contrast",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 17.4077199999374,
+      "p95_ms": 26.381914997546122
+    },
+    {
+      "mode": "multistage",
+      "condition": "rotated_perspective",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 12.535534999915399,
+      "p95_ms": 14.94908499880694
+    },
+    {
+      "mode": "multistage",
+      "condition": "occluded_noise",
+      "n_images": 20,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 19.91055500020593,
+      "p95_ms": 39.72795499976201
+    },
+    {
+      "mode": "multistage",
+      "condition": "ALL_URL_IMAGES",
+      "n_images": 120,
+      "decode_rate": 1.0,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 18.54010166671287,
+      "p95_ms": 46.18930999768053
+    },
+    {
+      "mode": "multistage",
+      "condition": "NEGATIVE_CONTROLS",
+      "n_images": 10,
+      "decode_rate": 0.5,
+      "exact_url_recovery_rate": 1.0,
+      "mean_ms": 115.19785999989836,
+      "p95_ms": 256.5096550000817
+    }
+  ],
+  "url_expansion_summary": [
+    {
+      "scenario": "direct_200",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 18.138670000553248,
+      "p95_ms": 31.035584999699495
+    },
+    {
+      "scenario": "shortener_1hop_301",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 1.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 25.194580000970745,
+      "p95_ms": 55.47653000139688
+    },
+    {
+      "scenario": "shortener_2hop_302_307",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 2.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 43.43553000035172,
+      "p95_ms": 70.17009000046525
+    },
+    {
+      "scenario": "multi_hop_5hop_chain",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 5.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 77.28179000005184,
+      "p95_ms": 124.87730499997264
+    },
+    {
+      "scenario": "qsecr_deep_11hop_chain",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 12.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 124.33487000052992,
+      "p95_ms": 241.54786499911992
+    },
+    {
+      "scenario": "qsecr_direct_file_ext_apk",
+      "n_trials": 5,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 0.05718000029446557,
+      "p95_ms": 0.07518000202253461
+    },
+    {
+      "scenario": "head_405_get_fallback",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 1.0,
+      "get_fallback_rate": 1.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 11.268859999472625,
+      "p95_ms": 20.694264998928688
+    },
+    {
+      "scenario": "cross_host_domain_shift",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 1.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 1.0,
+      "mean_ms": 390.16559999981837,
+      "p95_ms": 419.2403100003503
+    },
+    {
+      "scenario": "redirect_loop",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 2.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 18.923190000714385,
+      "p95_ms": 39.51463500143289
+    },
+    {
+      "scenario": "excessive_hops_gt12",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 12.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 81.5332700007275,
+      "p95_ms": 169.766515000083
+    },
+    {
+      "scenario": "ssrf_private_ip_hop",
+      "n_trials": 10,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 1.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 3.3840100004454143,
+      "p95_ms": 3.5496050006258884
+    },
+    {
+      "scenario": "unsafe_missing_location",
+      "n_trials": 5,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 2.98423999993247,
+      "p95_ms": 3.4685200022067875
+    },
+    {
+      "scenario": "unsafe_js_scheme_redirect",
+      "n_trials": 5,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 17.250400000193622,
+      "p95_ms": 27.97948000006727
+    },
+    {
+      "scenario": "slow_timeout",
+      "n_trials": 5,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 365.99368000097456,
+      "p95_ms": 374.59039999957895
+    },
+    {
+      "scenario": "ssrf_default_loopback_guard",
+      "n_trials": 5,
+      "outcome_accuracy": 1.0,
+      "mean_hops": 0.0,
+      "get_fallback_rate": 0.0,
+      "domain_change_rate": 0.0,
+      "mean_ms": 0.21345999994082376,
+      "p95_ms": 0.4506000004766974
+    }
+  ],
+  "e2e_summary": [
+    {
+      "pipeline": "baseline_opencv_no_expand",
+      "condition": "clean",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 0.14285714285714285,
+      "mean_total_ms": 27.41270000011095
+    },
+    {
+      "pipeline": "baseline_opencv_no_expand",
+      "condition": "low_res",
+      "n_samples": 7,
+      "qr_decode_rate": 0.0,
+      "true_destination_recovery_rate": 0.0,
+      "mean_total_ms": 6.809071428766141
+    },
+    {
+      "pipeline": "baseline_opencv_no_expand",
+      "condition": "low_contrast",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 0.14285714285714285,
+      "mean_total_ms": 10.099057141945066
+    },
+    {
+      "pipeline": "baseline_opencv_no_expand",
+      "condition": "rotated_perspective",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 0.14285714285714285,
+      "mean_total_ms": 9.503314286121167
+    },
+    {
+      "pipeline": "proposed_multistage_with_expand",
+      "condition": "clean",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 1.0,
+      "mean_total_ms": 107.09994285727069
+    },
+    {
+      "pipeline": "proposed_multistage_with_expand",
+      "condition": "low_res",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 1.0,
+      "mean_total_ms": 144.52847142872218
+    },
+    {
+      "pipeline": "proposed_multistage_with_expand",
+      "condition": "low_contrast",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 1.0,
+      "mean_total_ms": 135.48128571398723
+    },
+    {
+      "pipeline": "proposed_multistage_with_expand",
+      "condition": "rotated_perspective",
+      "n_samples": 7,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 1.0,
+      "mean_total_ms": 118.40781428535203
+    },
+    {
+      "pipeline": "baseline_opencv_no_expand",
+      "condition": "OVERALL",
+      "n_samples": 28,
+      "qr_decode_rate": 0.75,
+      "true_destination_recovery_rate": 0.10714285714285714,
+      "mean_total_ms": 13.45603571423583
+    },
+    {
+      "pipeline": "proposed_multistage_with_expand",
+      "condition": "OVERALL",
+      "n_samples": 28,
+      "qr_decode_rate": 1.0,
+      "true_destination_recovery_rate": 1.0,
+      "mean_total_ms": 126.37937857133304
+    }
+  ],
+  "figures": [
+    "artifacts\\qr_expansion_eval\\fig1_qr_decoding_by_condition.png",
+    "artifacts\\qr_expansion_eval\\fig2_e2e_destination_recovery.png"
+  ]
+}
