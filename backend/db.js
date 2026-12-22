@@ -68,6 +68,8 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         mdb.collection('votes').createIndex({ scan_id: 1, voter_key: 1 }, { unique: true }),
         mdb.collection('comments').createIndex({ scan_id: 1, id: -1 }),
         mdb.collection('admin_transfer_logs').createIndex({ id: -1 }),
+        mdb.collection('oauth_states').createIndex({ state: 1 }, { unique: true }),
+        mdb.collection('oauth_codes').createIndex({ code: 1 }, { unique: true }),
       ]);
 
       await mdb.collection('app_settings').updateOne(
@@ -170,6 +172,19 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         from_email TEXT NOT NULL,
         to_email TEXT NOT NULL,
         transferred_at_utc TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS oauth_states (
+        state TEXT PRIMARY KEY,
+        code_verifier TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        return_origin TEXT NOT NULL,
+        expires_at_utc TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS oauth_codes (
+        code TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        expires_at_utc TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
       CREATE INDEX IF NOT EXISTS idx_scans_user_id ON scans(user_id);
       CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_at_utc DESC);
@@ -431,6 +446,81 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       return;
     }
     sqliteDb.prepare('DELETE FROM sessions WHERE token = ?').run(sessionToken);
+  }
+
+  async function createOAuthState({ state, codeVerifier, redirectUri, returnOrigin, expiresAtUtc }) {
+    if (mode === 'mongodb') {
+      await mdb.collection('oauth_states').insertOne({
+        state,
+        code_verifier: codeVerifier,
+        redirect_uri: redirectUri,
+        return_origin: returnOrigin,
+        expires_at_utc: expiresAtUtc,
+      });
+      return;
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO oauth_states (state, code_verifier, redirect_uri, return_origin, expires_at_utc)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(state, codeVerifier, redirectUri, returnOrigin, expiresAtUtc);
+  }
+
+  async function consumeOAuthState(state, nowIso) {
+    if (!state) return null;
+    if (mode === 'mongodb') {
+      const doc = await mdb.collection('oauth_states').findOneAndDelete({ state });
+      if (!doc || doc.expires_at_utc < nowIso) return null;
+      return {
+        state: doc.state,
+        codeVerifier: doc.code_verifier,
+        redirectUri: doc.redirect_uri,
+        returnOrigin: doc.return_origin,
+      };
+    }
+    const row = sqliteDb
+      .prepare(
+        'SELECT state, code_verifier, redirect_uri, return_origin, expires_at_utc FROM oauth_states WHERE state = ?'
+      )
+      .get(state);
+    sqliteDb.prepare('DELETE FROM oauth_states WHERE state = ?').run(state);
+    if (!row || row.expires_at_utc < nowIso) return null;
+    return {
+      state: row.state,
+      codeVerifier: row.code_verifier,
+      redirectUri: row.redirect_uri,
+      returnOrigin: row.return_origin,
+    };
+  }
+
+  async function createOAuthCode({ code, userId, expiresAtUtc }) {
+    if (mode === 'mongodb') {
+      await mdb.collection('oauth_codes').insertOne({
+        code,
+        user_id: Number(userId),
+        expires_at_utc: expiresAtUtc,
+      });
+      return;
+    }
+    sqliteDb
+      .prepare('INSERT INTO oauth_codes (code, user_id, expires_at_utc) VALUES (?, ?, ?)')
+      .run(code, Number(userId), expiresAtUtc);
+  }
+
+  async function consumeOAuthCode(code, nowIso) {
+    if (!code) return null;
+    if (mode === 'mongodb') {
+      const doc = await mdb.collection('oauth_codes').findOneAndDelete({ code });
+      if (!doc || doc.expires_at_utc < nowIso) return null;
+      return { userId: Number(doc.user_id) };
+    }
+    const row = sqliteDb
+      .prepare('SELECT user_id, expires_at_utc FROM oauth_codes WHERE code = ?')
+      .get(code);
+    sqliteDb.prepare('DELETE FROM oauth_codes WHERE code = ?').run(code);
+    if (!row || row.expires_at_utc < nowIso) return null;
+    return { userId: Number(row.user_id) };
   }
 
   async function claimAnonymousScans(userId, clientToken) {
@@ -856,6 +946,10 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     createSession,
     getSessionUser,
     deleteSession,
+    createOAuthState,
+    consumeOAuthState,
+    createOAuthCode,
+    consumeOAuthCode,
     claimAnonymousScans,
     insertScan,
     getScanById,

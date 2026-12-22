@@ -128,9 +128,49 @@ function resolveGoogleRedirectUri(req) {
   return `http://127.0.0.1:${PORT}/api/auth/google/callback`;
 }
 
-function resolveFrontendRedirectPath(queryStr) {
-  const base = FRONTEND_URL || '';
+function resolveFrontendRedirectPath(queryStr, returnOrigin = '') {
+  const base = (returnOrigin || FRONTEND_URL || '').replace(/\/+$/, '');
   return `${base}/${queryStr ? `?${queryStr}` : ''}`;
+}
+
+function isAllowedReturnOrigin(originStr) {
+  if (!originStr || typeof originStr !== 'string') return false;
+  let u;
+  try {
+    u = new URL(originStr);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const normalized = `${u.protocol}//${u.host}`;
+  if (FRONTEND_URL && normalized === FRONTEND_URL) return true;
+  const corsAllowed = CORS_ORIGIN.split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (corsAllowed.includes(normalized)) return true;
+  if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return true;
+  if (u.protocol === 'https:' && u.hostname.endsWith('.vercel.app')) return true;
+  return false;
+}
+
+function resolveReturnOrigin(req) {
+  const qOrigin = String(req.query?.origin || '').trim();
+  if (isAllowedReturnOrigin(qOrigin)) {
+    return new URL(qOrigin).origin;
+  }
+  const ref = String(req.headers.referer || '').trim();
+  if (ref) {
+    try {
+      const refOrigin = new URL(ref).origin;
+      if (isAllowedReturnOrigin(refOrigin)) return refOrigin;
+    } catch {
+      // Ignore malformed Referer
+    }
+  }
+  if (FRONTEND_URL) return FRONTEND_URL;
+  const reqOrig = resolveRequestOrigin(req);
+  if (reqOrig && isAllowedReturnOrigin(reqOrig)) return reqOrig;
+  return '';
 }
 
 function requireAdmin(req, res, next) {
@@ -254,10 +294,12 @@ app.get(
 app.get(
   '/api/auth/google',
   asyncHandler(async (req, res) => {
+    const returnOrigin = resolveReturnOrigin(req);
     if (!isGoogleOAuthConfigured()) {
       return res.redirect(
         resolveFrontendRedirectPath(
-          `oauth_error=${encodeURIComponent('Server chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET.')}`
+          `oauth_error=${encodeURIComponent('Server chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET.')}`,
+          returnOrigin
         )
       );
     }
@@ -265,12 +307,26 @@ app.get(
     const state = crypto.randomBytes(24).toString('base64url');
     const codeVerifier = crypto.randomBytes(32).toString('base64url');
     const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
-    const redirectUri = resolveGoogleRedirectUri(req);
+    const redirectUri = GOOGLE_REDIRECT_URI
+      ? GOOGLE_REDIRECT_URI
+      : returnOrigin
+      ? `${returnOrigin}/api/auth/google/callback`
+      : resolveGoogleRedirectUri(req);
+
+    const expiresAtUtc = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    await db.createOAuthState({
+      state,
+      codeVerifier,
+      redirectUri,
+      returnOrigin,
+      expiresAtUtc,
+    });
 
     const signedCookie = signOAuthPayload({
       state,
       codeVerifier,
       redirectUri,
+      returnOrigin,
       exp: Date.now() + 10 * 60 * 1000,
     });
     res.cookie('quishing_oauth_state', signedCookie, cookieOptions(10 * 60 * 1000, req));
@@ -298,26 +354,33 @@ app.get(
     const stateCookie = req.cookies.quishing_oauth_state;
     res.clearCookie('quishing_oauth_state', { path: '/' });
 
+    const dbState = state ? await db.consumeOAuthState(state, utcNowIso()) : null;
+    const cookieState = verifyOAuthPayload(stateCookie);
+    const saved =
+      dbState ||
+      (cookieState &&
+      state &&
+      Buffer.from(state).length === Buffer.from(String(cookieState.state || '')).length &&
+      crypto.timingSafeEqual(Buffer.from(state), Buffer.from(String(cookieState.state || '')))
+        ? cookieState
+        : null);
+    const returnOrigin = (saved && saved.returnOrigin) || resolveReturnOrigin(req);
+
     if (errParam) {
       return res.redirect(
-        resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent(`Google từ chối đăng nhập: ${errParam}`)}`)
-      );
-    }
-
-    const saved = verifyOAuthPayload(stateCookie);
-    if (!saved || !code || !state) {
-      return res.redirect(
         resolveFrontendRedirectPath(
-          `oauth_error=${encodeURIComponent('Phiên OAuth 2.0 không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.')}`
+          `oauth_error=${encodeURIComponent(`Google từ chối đăng nhập: ${errParam}`)}`,
+          returnOrigin
         )
       );
     }
 
-    const stateBufA = Buffer.from(state);
-    const stateBufB = Buffer.from(String(saved.state || ''));
-    if (stateBufA.length !== stateBufB.length || !crypto.timingSafeEqual(stateBufA, stateBufB)) {
+    if (!saved || !code || !state) {
       return res.redirect(
-        resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent('Xác thực state OAuth 2.0 thất bại.')}`)
+        resolveFrontendRedirectPath(
+          `oauth_error=${encodeURIComponent('Phiên OAuth 2.0 không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.')}`,
+          returnOrigin
+        )
       );
     }
 
@@ -339,7 +402,9 @@ app.get(
       const tokenJson = await tokenRes.json();
       if (!tokenRes.ok || !tokenJson.access_token) {
         const msg = tokenJson.error_description || tokenJson.error || 'Không đổi được mã OAuth token.';
-        return res.redirect(resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent(msg)}`));
+        return res.redirect(
+          resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent(msg)}`, returnOrigin)
+        );
       }
 
       const userInfoRes = await fetch('https://openidconnect.googleapis.com/v1/userinfo', {
@@ -349,12 +414,18 @@ app.get(
       const profile = await userInfoRes.json();
       if (!userInfoRes.ok || !profile.email) {
         return res.redirect(
-          resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent('Không lấy được thông tin tài khoản Gmail.')}`)
+          resolveFrontendRedirectPath(
+            `oauth_error=${encodeURIComponent('Không lấy được thông tin tài khoản Gmail.')}`,
+            returnOrigin
+          )
         );
       }
       if (profile.email_verified !== true) {
         return res.redirect(
-          resolveFrontendRedirectPath(`oauth_error=${encodeURIComponent('Email Google chưa được xác minh.')}`)
+          resolveFrontendRedirectPath(
+            `oauth_error=${encodeURIComponent('Email Google chưa được xác minh.')}`,
+            returnOrigin
+          )
         );
       }
 
@@ -372,23 +443,65 @@ app.get(
         now,
       });
 
-      const sessionToken = crypto.randomBytes(32).toString('base64url');
-      const expires = new Date(Date.now() + 14 * 86400 * 1000).toISOString();
-      await db.createSession({ token: sessionToken, userId, now, expires });
+      const handoffCode = crypto.randomBytes(24).toString('base64url');
+      const codeExpires = new Date(Date.now() + 2 * 60 * 1000).toISOString();
+      await db.createOAuthCode({ code: handoffCode, userId, expiresAtUtc: codeExpires });
 
-      if (req.cookies.quishing_client) {
-        await db.claimAnonymousScans(userId, req.cookies.quishing_client);
-      }
-
-      res.cookie('quishing_session', sessionToken, cookieOptions(14 * 86400 * 1000, req));
-      return res.redirect(resolveFrontendRedirectPath('oauth=success'));
+      return res.redirect(
+        resolveFrontendRedirectPath(`oauth_code=${encodeURIComponent(handoffCode)}`, returnOrigin)
+      );
     } catch (err) {
       return res.redirect(
         resolveFrontendRedirectPath(
-          `oauth_error=${encodeURIComponent(`Lỗi kết nối Google OAuth 2.0: ${err.message}`)}`
+          `oauth_error=${encodeURIComponent(`Lỗi kết nối Google OAuth 2.0: ${err.message}`)}`,
+          returnOrigin
         )
       );
     }
+  })
+);
+
+app.post(
+  '/api/auth/oauth/exchange',
+  asyncHandler(async (req, res) => {
+    const code = String(req.body?.code || '').trim();
+    if (!code) {
+      return res.status(400).json({ detail: 'Thiếu mã xác nhận OAuth.' });
+    }
+    const consumed = await db.consumeOAuthCode(code, utcNowIso());
+    if (!consumed) {
+      return res.status(401).json({
+        detail: 'Mã đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.',
+      });
+    }
+    const row = await db.getUserById(consumed.userId);
+    if (!row) {
+      return res.status(404).json({ detail: 'Không tìm thấy tài khoản.' });
+    }
+
+    const userId = Number(row.id);
+    const now = utcNowIso();
+    const sessionToken = crypto.randomBytes(32).toString('base64url');
+    const expires = new Date(Date.now() + 14 * 86400 * 1000).toISOString();
+    await db.createSession({ token: sessionToken, userId, now, expires });
+
+    if (req.cookies.quishing_client) {
+      await db.claimAnonymousScans(userId, req.cookies.quishing_client);
+    }
+
+    res.cookie('quishing_session', sessionToken, cookieOptions(14 * 86400 * 1000, req));
+    return res.json({
+      authenticated: true,
+      user: {
+        id: userId,
+        email: row.email,
+        display_name: row.display_name,
+        auth_provider: row.auth_provider || 'google',
+        has_password: Boolean(row.password_hash && row.password_salt),
+        avatar_url: row.avatar_url || null,
+        is_admin: await isAdminEmail(row.email),
+      },
+    });
   })
 );
 

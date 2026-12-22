@@ -108,21 +108,59 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    refreshAuth();
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const oauthStatus = params.get('oauth');
-      const oauthErr = params.get('oauth_error');
-      if (oauthStatus === 'success') {
-        showToast('Đăng nhập bằng Gmail thành công!');
-        window.history.replaceState({}, '', window.location.pathname);
-      } else if (oauthErr) {
-        setAuthError(oauthErr);
-        setAuthMode('login');
-        setAuthModalOpen(true);
-        window.history.replaceState({}, '', window.location.pathname);
+    let active = true;
+    async function bootAuth() {
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const oauthCode = params.get('oauth_code');
+        const oauthStatus = params.get('oauth');
+        const oauthErr = params.get('oauth_error');
+        if (oauthCode) {
+          window.history.replaceState({}, '', window.location.pathname);
+          try {
+            const exRes = await fetch('/api/auth/oauth/exchange', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({ code: oauthCode }),
+            });
+            const exData = await exRes.json();
+            if (exRes.ok && exData.authenticated && exData.user) {
+              if (active) {
+                setUser(exData.user);
+                setAuthLoaded(true);
+                showToast(`Đăng nhập bằng Gmail (${exData.user.email}) thành công!`);
+              }
+              await refreshAuth();
+              return;
+            }
+            if (active) {
+              setAuthError(exData.detail || 'Không hoàn tất được phiên đăng nhập Google.');
+              setAuthMode('login');
+              setAuthModalOpen(true);
+            }
+          } catch {
+            if (active) {
+              setAuthError('Lỗi kết nối khi hoàn tất đăng nhập Google.');
+              setAuthMode('login');
+              setAuthModalOpen(true);
+            }
+          }
+        } else if (oauthStatus === 'success') {
+          window.history.replaceState({}, '', window.location.pathname);
+          showToast('Đăng nhập bằng Gmail thành công!');
+        } else if (oauthErr) {
+          window.history.replaceState({}, '', window.location.pathname);
+          setAuthError(oauthErr);
+          setAuthMode('login');
+          setAuthModalOpen(true);
+        }
+      }
+      if (active) {
+        await refreshAuth();
       }
     }
+    bootAuth();
     fetch('/api/health')
       .then((r) => r.json())
       .then((h) => {
@@ -134,6 +172,9 @@ export default function HomePage() {
         }
       })
       .catch(() => { });
+    return () => {
+      active = false;
+    };
   }, [refreshAuth, showToast]);
 
   useEffect(() => {
@@ -456,7 +497,8 @@ export default function HomePage() {
       );
       return;
     }
-    window.location.href = '/api/auth/google';
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    window.location.href = `/api/auth/google?origin=${encodeURIComponent(origin)}`;
   }
 
   async function handleLogout() {
