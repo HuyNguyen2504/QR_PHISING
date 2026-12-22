@@ -157,16 +157,24 @@ export default function HomePage() {
       if (typeof window !== 'undefined' && !oauthBootHandledRef.current) {
         const params = new URLSearchParams(window.location.search);
         const oauthCode = params.get('oauth_code');
+        const googleCode = params.get('code');
+        const googleState = params.get('state');
         const oauthStatus = params.get('oauth');
         const oauthErr = params.get('oauth_error');
-        if (oauthCode) {
+        if (oauthCode || (googleCode && googleState)) {
           oauthBootHandledRef.current = true;
           window.history.replaceState({}, '', window.location.pathname);
           try {
-            const exRes = await apiFetch('/api/auth/oauth/exchange', {
+            const endpoint = oauthCode
+              ? '/api/auth/oauth/exchange'
+              : '/api/auth/oauth/google-complete';
+            const body = oauthCode
+              ? { code: oauthCode }
+              : { code: googleCode, state: googleState };
+            const exRes = await apiFetch(endpoint, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ code: oauthCode }),
+              body: JSON.stringify(body),
             });
             const exData = await exRes.json();
             if (exRes.ok && exData.authenticated && exData.user) {
