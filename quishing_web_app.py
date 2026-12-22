@@ -223,13 +223,21 @@ class QuishingAnalyzer:
         _ensure_model_dir_ready(model_dir)
         self.qr_decoder = QRCodeDecoder(allow_localhost=False)
         self.url_expander = URLExpander(
-            timeout=4.0,
-            max_redirects=12,
+            timeout=1.8,
+            max_redirects=6,
             allow_loopback_ips=None,
             allow_localhost=False,
             skip_direct_file_extensions=True,
+            max_total_timeout=3.8,
         )
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        if self.device.type == "cpu":
+            raw_threads = os.environ.get("QUISHING_TORCH_THREADS", "").strip()
+            target_threads = int(raw_threads) if raw_threads.isdigit() else min(2, os.cpu_count() or 1)
+            try:
+                torch.set_num_threads(max(1, target_threads))
+            except RuntimeError:
+                pass
         weights_path = model_dir / "model.safetensors"
         if not (model_dir / "config.json").exists() or (weights_path.exists() and weights_path.stat().st_size < 10_000):
             raise FileNotFoundError(
@@ -261,14 +269,17 @@ class QuishingAnalyzer:
         else:
             self.model_label = f"DistilBERT ({self.model_card.get('model_name', 'distilbert-base-uncased')})"
 
-    def predict_url(self, url: str) -> dict[str, Any]:
-        model_input_url = (
-            re.sub(r"^https?://(?:www\.)?", "", str(url).strip().lower())
+    def predict_urls(self, urls: list[str]) -> list[dict[str, Any]]:
+        if not urls:
+            return []
+        model_inputs = [
+            re.sub(r"^https?://(?:www\.)?", "", str(u).strip().lower())
             if self.scheme_www_stripped
-            else url
-        )
+            else str(u)
+            for u in urls
+        ]
         inp = self.tokenizer(
-            model_input_url,
+            model_inputs,
             truncation=True,
             padding=True,
             max_length=self.max_len,
@@ -276,25 +287,40 @@ class QuishingAnalyzer:
         )
         inp = {k: v.to(self.device) for k, v in inp.items()}
         t0 = time.perf_counter()
-        with torch.no_grad():
+        with torch.inference_mode():
             logits = self.model(**inp).logits / max(1e-3, self.distilbert_temperature)
-            probs = torch.softmax(logits, dim=1).cpu().numpy()[0]
-        p_phish = float(probs[1])
+            probs_arr = torch.softmax(logits, dim=1).cpu().numpy()
+
+        cal_probs: list[float] | None = None
         if self.calibrator is not None:
-            cal_input = re.sub(r"^https?://(?:www\.)?", "", str(url).strip().lower())
-            p_cal = float(self.calibrator.predict_proba([cal_input])[0, 1])
-            w = self.calibrator_weight
-            p_phish = (1.0 - w) * p_phish + w * p_cal
-        p_benign = 1.0 - p_phish
-        ms = 1000.0 * (time.perf_counter() - t0)
-        pred_id = 1 if p_phish >= self.decision_threshold else 0
-        return {
-            "label_id": pred_id,
-            "label": "PHISHING" if pred_id == 1 else "BENIGN",
-            "prob_benign": p_benign,
-            "prob_phishing": p_phish,
-            "inference_ms": ms,
-        }
+            cal_inputs = [
+                re.sub(r"^https?://(?:www\.)?", "", str(u).strip().lower())
+                for u in urls
+            ]
+            cal_probs = self.calibrator.predict_proba(cal_inputs)[:, 1].tolist()
+
+        total_ms = 1000.0 * (time.perf_counter() - t0)
+        results: list[dict[str, Any]] = []
+        for idx, probs in enumerate(probs_arr):
+            p_phish = float(probs[1])
+            if cal_probs is not None:
+                w = self.calibrator_weight
+                p_phish = (1.0 - w) * p_phish + w * float(cal_probs[idx])
+            p_benign = 1.0 - p_phish
+            pred_id = 1 if p_phish >= self.decision_threshold else 0
+            results.append(
+                {
+                    "label_id": pred_id,
+                    "label": "PHISHING" if pred_id == 1 else "BENIGN",
+                    "prob_benign": p_benign,
+                    "prob_phishing": p_phish,
+                    "inference_ms": total_ms,
+                }
+            )
+        return results
+
+    def predict_url(self, url: str) -> dict[str, Any]:
+        return self.predict_urls([url])[0]
 
     def _decode_qr_payload(self, image_path: Path) -> dict[str, Any]:
         """Decode QR image across multi-stage OpenCV/pyzbar and strip pandas wrappers."""
@@ -399,12 +425,13 @@ class QuishingAnalyzer:
 
         exp = self.url_expander.expand(initial_url)
         target_for_model = exp.final_url or exp.normalized_initial_url or initial_url
-        pred = self.predict_url(target_for_model)
-
-        initial_prob_phish = pred["prob_phishing"]
         if target_for_model != initial_url:
-            initial_pred = self.predict_url(initial_url)
-            initial_prob_phish = initial_pred["prob_phishing"]
+            preds = self.predict_urls([target_for_model, initial_url])
+            pred = preds[0]
+            initial_prob_phish = preds[1]["prob_phishing"]
+        else:
+            pred = self.predict_url(target_for_model)
+            initial_prob_phish = pred["prob_phishing"]
 
         chain = [
             {

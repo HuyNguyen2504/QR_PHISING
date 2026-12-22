@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from quishing_web_app import ALLOWED_IMAGE_EXTS, MAX_UPLOAD_BYTES, MODEL_DIR, QuishingAnalyzer
 
@@ -63,7 +64,7 @@ async def _run_on_uploaded_image(file: UploadFile, fn):
         tmp_path = Path(tmp.name)
 
     try:
-        return fn(tmp_path)
+        return await run_in_threadpool(fn, tmp_path)
     finally:
         try:
             tmp_path.unlink(missing_ok=True)

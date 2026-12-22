@@ -206,11 +206,31 @@ def _preprocess_adaptive_thresh(img: np.ndarray) -> np.ndarray:
     return _add_quiet_zone(adaptive, border=24)
 
 
-def _preprocess_upscale_sharpen(img: np.ndarray, scale: int = 3) -> np.ndarray:
+def _resize_max_side(img: np.ndarray, max_side: int) -> np.ndarray:
+    h, w = img.shape[:2]
+    longest = max(h, w)
+    if longest <= max_side or longest <= 0:
+        return img
+    ratio = max_side / float(longest)
+    new_w = max(1, int(round(w * ratio)))
+    new_h = max(1, int(round(h * ratio)))
+    return cv2.resize(img, (new_w, new_h), interpolation=cv2.INTER_AREA)
+
+
+def _preprocess_upscale_sharpen(
+    img: np.ndarray, scale: int = 3, max_output_dim: int = 1600
+) -> np.ndarray:
     padded = _add_quiet_zone(img, border=16)
     h, w = padded.shape[:2]
-    upscaled = cv2.resize(
-        padded, (w * scale, h * scale), interpolation=cv2.INTER_CUBIC
+    longest = max(h, w, 1)
+    effective_scale = min(float(scale), max(1.0, max_output_dim / float(longest)))
+    target_w = max(1, int(round(w * effective_scale)))
+    target_h = max(1, int(round(h * effective_scale)))
+    interp = cv2.INTER_CUBIC if effective_scale > 1.0 else cv2.INTER_AREA
+    upscaled = (
+        cv2.resize(padded, (target_w, target_h), interpolation=interp)
+        if (target_w != w or target_h != h)
+        else padded
     )
     gray = _to_gray(upscaled)
     kernel = np.array([[0, -1, 0], [-1, 5, -1], [0, -1, 0]], dtype=np.float32)
@@ -278,33 +298,35 @@ class QRCodeDecoder:
                 error=f"Cannot read image: {path_obj}",
             )
 
+        work_img = _resize_max_side(img, max_side=1400)
+
         if mode == "opencv_raw":
             stages: list[tuple[str, Callable[[], str | None]]] = [
-                ("stage1_opencv_raw", lambda: self._try_opencv(img)),
+                ("stage1_opencv_raw", lambda: self._try_opencv(work_img)),
             ]
         elif mode == "multistage":
             stages = [
-                ("stage1_opencv_raw", lambda: self._try_opencv(img)),
+                ("stage1_opencv_raw", lambda: self._try_opencv(work_img)),
                 (
                     "stage2_opencv_clahe_otsu",
-                    lambda: self._try_opencv(_preprocess_clahe_otsu(img)),
+                    lambda: self._try_opencv(_preprocess_clahe_otsu(work_img)),
                 ),
                 (
                     "stage2b_opencv_adaptive",
-                    lambda: self._try_opencv(_preprocess_adaptive_thresh(img)),
+                    lambda: self._try_opencv(_preprocess_adaptive_thresh(work_img)),
                 ),
                 (
                     "stage3_opencv_upscale_sharpen",
-                    lambda: self._try_opencv(_preprocess_upscale_sharpen(img)),
+                    lambda: self._try_opencv(_preprocess_upscale_sharpen(work_img)),
                 ),
-                ("stage4_pyzbar_raw", lambda: self._try_pyzbar(_add_quiet_zone(img))),
+                ("stage4_pyzbar_raw", lambda: self._try_pyzbar(_add_quiet_zone(work_img))),
                 (
                     "stage4b_pyzbar_clahe_otsu",
-                    lambda: self._try_pyzbar(_preprocess_clahe_otsu(img)),
+                    lambda: self._try_pyzbar(_preprocess_clahe_otsu(work_img)),
                 ),
                 (
                     "stage4c_pyzbar_upscale",
-                    lambda: self._try_pyzbar(_preprocess_upscale_sharpen(img)),
+                    lambda: self._try_pyzbar(_preprocess_upscale_sharpen(work_img)),
                 ),
             ]
         else:

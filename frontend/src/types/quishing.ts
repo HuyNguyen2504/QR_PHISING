@@ -2,6 +2,9 @@ export interface UserProfile {
   id: number;
   email: string;
   display_name: string;
+  auth_provider?: string;
+  has_password?: boolean;
+  avatar_url?: string | null;
   is_admin: boolean;
 }
 

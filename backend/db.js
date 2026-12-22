@@ -92,6 +92,9 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         display_name TEXT NOT NULL,
         password_hash TEXT NOT NULL,
         password_salt TEXT NOT NULL,
+        auth_provider TEXT NOT NULL DEFAULT 'local',
+        google_sub TEXT,
+        avatar_url TEXT,
         created_at_utc TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS sessions (
@@ -176,6 +179,17 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     sqliteDb
       .prepare(`INSERT OR IGNORE INTO app_settings (key, value, updated_at_utc) VALUES ('admin_email', ?, ?)`)
       .run(defaultAdminEmail, new Date().toISOString());
+
+    const userCols = new Set(sqliteDb.prepare('PRAGMA table_info(users)').all().map((c) => c.name));
+    if (!userCols.has('auth_provider')) {
+      sqliteDb.exec("ALTER TABLE users ADD COLUMN auth_provider TEXT NOT NULL DEFAULT 'local';");
+    }
+    if (!userCols.has('google_sub')) {
+      sqliteDb.exec('ALTER TABLE users ADD COLUMN google_sub TEXT;');
+    }
+    if (!userCols.has('avatar_url')) {
+      sqliteDb.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT;');
+    }
     return { mode, dbName: sqlitePath };
   }
 
@@ -247,7 +261,9 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       return mdb.collection('users').findOne({ email }, { projection: { _id: 0 } });
     }
     const row = sqliteDb
-      .prepare('SELECT id, email, display_name, password_hash, password_salt, created_at_utc FROM users WHERE email = ?')
+      .prepare(
+        'SELECT id, email, display_name, password_hash, password_salt, auth_provider, google_sub, avatar_url, created_at_utc FROM users WHERE email = ?'
+      )
       .get(email);
     return row ? { ...row, id: Number(row.id) } : null;
   }
@@ -257,7 +273,9 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       return mdb.collection('users').findOne({ id: Number(id) }, { projection: { _id: 0 } });
     }
     const row = sqliteDb
-      .prepare('SELECT id, email, display_name, password_hash, password_salt, created_at_utc FROM users WHERE id = ?')
+      .prepare(
+        'SELECT id, email, display_name, password_hash, password_salt, auth_provider, google_sub, avatar_url, created_at_utc FROM users WHERE id = ?'
+      )
       .get(Number(id));
     return row ? { ...row, id: Number(row.id) } : null;
   }
@@ -271,16 +289,80 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         display_name: displayName,
         password_hash: hashHex,
         password_salt: saltHex,
+        auth_provider: 'local',
+        google_sub: null,
+        avatar_url: null,
         created_at_utc: now,
       });
       return id;
     }
     const info = sqliteDb
       .prepare(
-        `INSERT INTO users (email, display_name, password_hash, password_salt, created_at_utc)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO users (email, display_name, password_hash, password_salt, auth_provider, google_sub, avatar_url, created_at_utc)
+         VALUES (?, ?, ?, ?, 'local', NULL, NULL, ?)`
       )
       .run(email, displayName, hashHex, saltHex, now);
+    return Number(info.lastInsertRowid);
+  }
+
+  async function upsertGoogleUser({ email, displayName, googleSub, avatarUrl, now }) {
+    const existing = await getUserByEmail(email);
+    if (existing) {
+      const hasLocalPass = Boolean(existing.password_hash && existing.password_salt);
+      const nextProvider = hasLocalPass ? 'local,google' : 'google';
+      const nextName = existing.display_name || displayName || email.split('@')[0];
+      if (mode === 'mongodb') {
+        await mdb.collection('users').updateOne(
+          { id: Number(existing.id) },
+          {
+            $set: {
+              display_name: nextName,
+              auth_provider: nextProvider,
+              google_sub: googleSub || existing.google_sub || null,
+              avatar_url: avatarUrl || existing.avatar_url || null,
+            },
+          }
+        );
+      } else {
+        sqliteDb
+          .prepare(
+            `UPDATE users
+             SET display_name = ?, auth_provider = ?, google_sub = ?, avatar_url = ?
+             WHERE id = ?`
+          )
+          .run(
+            nextName,
+            nextProvider,
+            googleSub || existing.google_sub || null,
+            avatarUrl || existing.avatar_url || null,
+            Number(existing.id)
+          );
+      }
+      return Number(existing.id);
+    }
+
+    const cleanName = displayName || email.split('@')[0];
+    if (mode === 'mongodb') {
+      const id = await nextSeq('users');
+      await mdb.collection('users').insertOne({
+        id,
+        email,
+        display_name: cleanName,
+        password_hash: '',
+        password_salt: '',
+        auth_provider: 'google',
+        google_sub: googleSub || null,
+        avatar_url: avatarUrl || null,
+        created_at_utc: now,
+      });
+      return id;
+    }
+    const info = sqliteDb
+      .prepare(
+        `INSERT INTO users (email, display_name, password_hash, password_salt, auth_provider, google_sub, avatar_url, created_at_utc)
+         VALUES (?, ?, '', '', 'google', ?, ?, ?)`
+      )
+      .run(email, cleanName, googleSub || null, avatarUrl || null, now);
     return Number(info.lastInsertRowid);
   }
 
@@ -310,11 +392,18 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       }
       const u = await getUserById(sess.user_id);
       if (!u) return null;
-      return { id: Number(u.id), email: u.email, display_name: u.display_name };
+      return {
+        id: Number(u.id),
+        email: u.email,
+        display_name: u.display_name,
+        auth_provider: u.auth_provider || 'local',
+        has_password: Boolean(u.password_hash && u.password_salt),
+        avatar_url: u.avatar_url || null,
+      };
     }
     const row = sqliteDb
       .prepare(
-        `SELECT u.id, u.email, u.display_name, s.expires_at_utc
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.password_salt, u.auth_provider, u.avatar_url, s.expires_at_utc
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          WHERE s.token = ?`
@@ -325,7 +414,14 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       sqliteDb.prepare('DELETE FROM sessions WHERE token = ?').run(sessionToken);
       return null;
     }
-    return { id: Number(row.id), email: row.email, display_name: row.display_name };
+    return {
+      id: Number(row.id),
+      email: row.email,
+      display_name: row.display_name,
+      auth_provider: row.auth_provider || 'local',
+      has_password: Boolean(row.password_hash && row.password_salt),
+      avatar_url: row.avatar_url || null,
+    };
   }
 
   async function deleteSession(sessionToken) {
@@ -756,6 +852,7 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     getUserByEmail,
     getUserById,
     createUser,
+    upsertGoogleUser,
     createSession,
     getSessionUser,
     deleteSession,

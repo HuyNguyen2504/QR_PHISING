@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AdminFeedbackChart from '@/components/AdminFeedbackChart';
-import { getRiskTier } from '@/lib/riskTier';
+import { RISK_SEGMENTS, getRiskTier } from '@/lib/riskTier';
 import type { AdminInfo, EvaluationStats, ScanResult, UserProfile } from '@/types/quishing';
 
 type TabKey = 'scan' | 'history' | 'community' | 'eval';
@@ -26,6 +26,7 @@ export default function HomePage() {
   const [authPass, setAuthPass] = useState('');
   const [authName, setAuthName] = useState('');
   const [authError, setAuthError] = useState('');
+  const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
 
   // Scan state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -38,6 +39,7 @@ export default function HomePage() {
   const [previewSrc, setPreviewSrc] = useState<string>('');
   const [initialNote, setInitialNote] = useState('');
   const [scanning, setScanning] = useState(false);
+  const [hasScannedCurrentFile, setHasScannedCurrentFile] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
   const [cameraStatus, setCameraStatus] = useState('');
@@ -66,6 +68,7 @@ export default function HomePage() {
       const res = await fetch('/api/auth/me', { credentials: 'include' });
       const data = await res.json();
       setUser(data.authenticated ? data.user : null);
+      setGoogleOAuthEnabled(Boolean(data.google_oauth_enabled));
     } finally {
       setAuthLoaded(true);
     }
@@ -106,6 +109,20 @@ export default function HomePage() {
 
   useEffect(() => {
     refreshAuth();
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const oauthStatus = params.get('oauth');
+      const oauthErr = params.get('oauth_error');
+      if (oauthStatus === 'success') {
+        showToast('Đăng nhập bằng Gmail thành công!');
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if (oauthErr) {
+        setAuthError(oauthErr);
+        setAuthMode('login');
+        setAuthModalOpen(true);
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    }
     fetch('/api/health')
       .then((r) => r.json())
       .then((h) => {
@@ -117,7 +134,7 @@ export default function HomePage() {
         }
       })
       .catch(() => { });
-  }, [refreshAuth]);
+  }, [refreshAuth, showToast]);
 
   useEffect(() => {
     if (!user?.is_admin && (activeTab === 'community' || activeTab === 'eval')) {
@@ -134,17 +151,56 @@ export default function HomePage() {
 
   function onSelectFile(file: File) {
     setSelectedFile(file);
+    setHasScannedCurrentFile(false);
     const reader = new FileReader();
     reader.onload = (ev) => setPreviewSrc(String(ev.target?.result || ''));
     reader.readAsDataURL(file);
+  }
+
+  async function optimizeQrImageForUpload(file: File): Promise<File> {
+    if (typeof window === 'undefined' || !file.type.startsWith('image/')) {
+      return file;
+    }
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxDim = Math.max(bitmap.width, bitmap.height);
+      if (maxDim <= 1280 && file.size <= 1_200_000) {
+        bitmap.close();
+        return file;
+      }
+      const scale = maxDim > 1280 ? 1280 / maxDim : 1;
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        return file;
+      }
+      ctx.drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9)
+      );
+      if (!blob || blob.size >= file.size) {
+        return file;
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'qr_upload';
+      return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+    } catch {
+      return file;
+    }
   }
 
   const submitScanFile = useCallback(
     async (fileToScan: File) => {
       setScanning(true);
       try {
+        const preparedFile = await optimizeQrImageForUpload(fileToScan);
         const form = new FormData();
-        form.append('file', fileToScan);
+        form.append('file', preparedFile);
         const qNote = user ? initialNote.trim() : '';
         const res = await fetch(`/api/scan?note=${encodeURIComponent(qNote)}`, {
           method: 'POST',
@@ -158,6 +214,7 @@ export default function HomePage() {
         }
         setCurrentScan(data);
         setResultNote(data.user_note || '');
+        setHasScannedCurrentFile(true);
         showToast('Đã giải mã QR, mở rộng URL và phân tích thành công!');
       } finally {
         setScanning(false);
@@ -167,7 +224,7 @@ export default function HomePage() {
   );
 
   async function handleScan() {
-    if (!selectedFile) return;
+    if (!selectedFile || hasScannedCurrentFile || scanning) return;
     await submitScanFile(selectedFile);
   }
 
@@ -391,6 +448,17 @@ export default function HomePage() {
     showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
   }
 
+  function handleGoogleOAuth() {
+    setAuthError('');
+    if (!googleOAuthEnabled) {
+      setAuthError(
+        'Server chưa cấu hình GOOGLE_CLIENT_ID và GOOGLE_CLIENT_SECRET cho OAuth 2.0.'
+      );
+      return;
+    }
+    window.location.href = '/api/auth/google';
+  }
+
   async function handleLogout() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
     setUser(null);
@@ -524,6 +592,9 @@ export default function HomePage() {
             <span className="muted">Đang kiểm tra phiên...</span>
           ) : user ? (
             <>
+              {user.avatar_url && (
+                <img className="user-avatar" src={user.avatar_url} alt={user.display_name} />
+              )}
               <span className="badge badge-muted">{user.email}</span>
               {user.is_admin && <span className="badge badge-admin">ADMIN</span>}
               <button className="btn btn-sm" onClick={handleLogout}>
@@ -548,7 +619,7 @@ export default function HomePage() {
                   setAuthModalOpen(true);
                 }}
               >
-                Tạo tài khoản Email
+                Tạo tài khoản
               </button>
             </>
           )}
@@ -616,6 +687,7 @@ export default function HomePage() {
                 onChange={(e) => {
                   if (e.target.files?.length) {
                     const f = e.target.files[0];
+                    e.currentTarget.value = '';
                     onSelectFile(f);
                     submitScanFile(f);
                   }
@@ -684,7 +756,11 @@ export default function HomePage() {
                 accept=".png,.jpg,.jpeg,.webp,.bmp,image/*"
                 style={{ display: 'none' }}
                 onChange={(e) => {
-                  if (e.target.files?.length) onSelectFile(e.target.files[0]);
+                  if (e.target.files?.length) {
+                    const f = e.target.files[0];
+                    e.currentTarget.value = '';
+                    onSelectFile(f);
+                  }
                 }}
               />
             </div>
@@ -716,7 +792,7 @@ export default function HomePage() {
             <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 className="btn btn-primary"
-                disabled={!selectedFile || scanning}
+                disabled={!selectedFile || scanning || hasScannedCurrentFile}
                 onClick={handleScan}
               >
                 {scanning ? 'Đang xử lý...' : 'Kiểm tra QR & Mở rộng URL'}
@@ -724,6 +800,11 @@ export default function HomePage() {
               {scanning && (
                 <span className="muted">
                   Đang giải mã QR, truy vết chuyển hướng HTTP và suy luận DistilBERT...
+                </span>
+              )}
+              {!scanning && hasScannedCurrentFile && (
+                <span className="muted">
+                  Đã kiểm tra ảnh này. Hãy tải lên ảnh QR mới để kiểm tra tiếp.
                 </span>
               )}
             </div>
@@ -741,7 +822,7 @@ export default function HomePage() {
               const risk = getRiskTier(currentScan.prob_phishing, currentScan.predicted_label);
               const pctPos =
                 currentScan.prob_phishing !== null
-                  ? Math.max(1, Math.min(99, currentScan.prob_phishing * 100))
+                  ? Math.max(0, Math.min(100, currentScan.prob_phishing * 100))
                   : 0;
               return (
                 <div>
@@ -794,14 +875,51 @@ export default function HomePage() {
                         </strong>
                       </div>
                       <div className="risk-gradient-track">
+                        {[10, 30, 50, 70].map((mark) => (
+                          <span
+                            key={mark}
+                            className="risk-segment-divider"
+                            style={{ left: `${mark}%` }}
+                          />
+                        ))}
                         <div className="risk-marker" style={{ left: `${pctPos}%` }} />
                       </div>
-                      <div className="risk-scale-ticks">
-                        <span>0% Rất an toàn</span>
-                        <span>10% Tiềm ẩn</span>
-                        <span>30% Nguy cơ cao</span>
-                        <span>50% Độc hại</span>
-                        <span>70%+ Nguy hiểm</span>
+                      <div className="risk-scale-ruler" aria-label="Thang đo 0% đến 100%">
+                        <span className="risk-ruler-tick" style={{ left: '0%' }}>
+                          0%
+                        </span>
+                        {[10, 30, 50, 70].map((mark) => (
+                          <span
+                            key={mark}
+                            className="risk-ruler-tick"
+                            style={{ left: `${mark}%`, transform: 'translateX(-50%)' }}
+                          >
+                            {mark}%
+                          </span>
+                        ))}
+                        <span className="risk-ruler-tick" style={{ right: 0 }}>
+                          100%
+                        </span>
+                      </div>
+                      <div className="risk-legend-list">
+                        {RISK_SEGMENTS.map((seg) => {
+                          const isActive = risk.tierKey === seg.tierKey;
+                          return (
+                            <span
+                              key={seg.tierKey}
+                              className={`risk-legend-pill ${isActive ? 'active' : ''}`}
+                              style={isActive ? { borderColor: seg.dotColor } : undefined}
+                            >
+                              <span
+                                className="risk-legend-dot"
+                                style={{ background: seg.dotColor }}
+                              />
+                              <span>
+                                {seg.rangeLabel}: {seg.shortLabel}
+                              </span>
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   )}
@@ -910,7 +1028,7 @@ export default function HomePage() {
                               setAuthModalOpen(true);
                             }}
                           >
-                            Tạo tài khoản Email
+                            Tạo tài khoản
                           </a>{' '}
                           để lưu lịch sử ảnh QR kèm ghi chú riêng.
                         </div>
@@ -973,6 +1091,54 @@ export default function HomePage() {
                 </div>
               );
             })()}
+
+            <div className="disclaimer-box">
+              <div className="disclaimer-box-title">
+                ⚠ Chú ý: Kết quả phân tích có thể xảy ra sai sót
+              </div>
+              <div>
+                Hệ thống kết hợp giải mã QR, truy vết chuyển hướng HTTP và mô hình học máy{' '}
+                <strong>DistilBERT</strong>, vì vậy kết quả chỉ mang tính hỗ trợ cảnh báo và vẫn có
+                thể nhầm lẫn do các nguyên nhân sau:
+              </div>
+              <ul>
+                <li>
+                  <strong>Chất lượng ảnh hoặc điều kiện chụp QR:</strong> Ảnh mờ, rung tay, chói
+                  sáng, góc chụp quá nghiêng hoặc mã QR bị che khuất có thể khiến giải mã thất bại
+                  hoặc sai ký tự.{' '}
+                  <em>(Ví dụ: QR dán ngoài trời bị trầy xước hoặc phản sáng kính.)</em>
+                </li>
+                <li>
+                  <strong>Giới hạn mở rộng liên kết (URL Expansion):</strong> Máy chủ đích chặn
+                  bot (<code>403/405</code>), phản hồi chậm quá giới hạn thời gian hoặc chuyển hướng
+                  bằng <code>JavaScript</code> có thể khiến hệ thống chưa lấy được liên kết cuối
+                  cùng.{' '}
+                  <em>
+                    (Ví dụ: Link rút gọn hoặc trang trung gian chỉ chuyển hướng khi mở bằng trình
+                    duyệt thật.)
+                  </em>
+                </li>
+                <li>
+                  <strong>Đặc trưng URL dễ gây hiểu nhầm cho mô hình AI:</strong> Mô hình phân tích
+                  dựa trên cấu trúc văn bản URL nên URL hợp pháp quá dài/nhiều tham số có thể bị
+                  cảnh báo nhầm, hoặc URL lừa đảo đặt trên dịch vụ uy tín có thể có điểm rủi ro
+                  thấp.{' '}
+                  <em>
+                    (Ví dụ: Link chiến dịch chứa nhiều mã theo dõi <code>?utm_...&amp;token=...</code>{' '}
+                    hoặc biểu mẫu giả mạo lưu trên nền tảng lưu trữ đám mây phổ biến.)
+                  </em>
+                </li>
+                <li>
+                  <strong>Trang đích thay đổi nội dung theo thời gian (Cloaking):</strong> Kẻ xấu
+                  có thể cấu hình máy chủ chỉ hiển thị trang lừa đảo sau một khoảng thời gian hoặc
+                  chỉ trên thiết bị di động.
+                </li>
+              </ul>
+              <div>
+                Hãy luôn kiểm tra kỹ tên miền chính thức trước khi đăng nhập/nhập OTP và đóng góp
+                đánh giá <strong>Đúng / Sai</strong> để giúp cải thiện mô hình.
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -1010,7 +1176,7 @@ export default function HomePage() {
                   setAuthModalOpen(true);
                 }}
               >
-                Tạo tài khoản Email
+                Tạo tài khoản
               </a>{' '}
               để lưu lịch sử ảnh QR và ghi chú cá nhân.
             </div>
@@ -1154,34 +1320,38 @@ export default function HomePage() {
               Chuyển giao quyền Admin duy nhất
             </h3>
             <p className="muted" style={{ margin: '0 0 12px' }}>
-              Hệ thống chỉ cho phép <strong>duy nhất 1 tài khoản Admin</strong> tại một thời điểm (mặc định: <code>huynguyen2542004@gmail.com</code>). Sau khi chuyển giao cho email đã đăng ký khác, tài khoản hiện tại sẽ trở thành người dùng thường và không còn xem được Tab dữ liệu thu thập &amp; đánh giá.
+              Hệ thống chỉ cho phép <strong>duy nhất 1 tài khoản Admin</strong> tại một thời điểm (mặc định: <code>huynguyen2542004@gmail.com</code>). Sau khi chuyển giao cho tài khoản đã đăng ký khác, tài khoản hiện tại sẽ trở thành người dùng thường và không còn xem được Tab dữ liệu thu thập &amp; đánh giá.
             </p>
             <form onSubmit={handleTransferAdmin} className="grid-2" style={{ gap: 12 }}>
               <div>
                 <label className="kv-label" htmlFor="transferEmail">
-                  Email nhận quyền Admin mới (phải đã đăng ký tài khoản)
+                  Tên tài khoản / Email nhận quyền Admin mới (phải đã đăng ký)
                 </label>
                 <input
                   id="transferEmail"
-                  type="email"
+                  type="text"
                   required
                   value={transferTargetEmail}
                   onChange={(e) => setTransferTargetEmail(e.target.value)}
-                  placeholder="new_admin@example.com"
+                  placeholder="new_admin hoặc new_admin@gmail.com"
                 />
               </div>
               <div>
                 <label className="kv-label" htmlFor="transferPass">
-                  Mật khẩu Admin hiện tại để xác nhận
+                  {user?.has_password === false
+                    ? 'Nhập lại email Admin hiện tại để xác nhận chuyển giao'
+                    : 'Mật khẩu Admin hiện tại để xác nhận'}
                 </label>
                 <div className="input-row" style={{ marginTop: 0 }}>
                   <input
                     id="transferPass"
-                    type="password"
+                    type={user?.has_password === false ? 'email' : 'password'}
                     required
                     value={transferPassword}
                     onChange={(e) => setTransferPassword(e.target.value)}
-                    placeholder="••••••"
+                    placeholder={
+                      user?.has_password === false ? user.email : '••••••'
+                    }
                   />
                   <button type="submit" className="btn btn-danger" disabled={transferring}>
                     {transferring ? 'Đang chuyển...' : 'Chuyển quyền Admin'}
@@ -1225,7 +1395,7 @@ export default function HomePage() {
           <div className="modal">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h3 style={{ margin: 0 }}>
-                {authMode === 'login' ? 'Đăng nhập bằng Email' : 'Tạo tài khoản mới'}
+                {authMode === 'login' ? 'Đăng nhập tài khoản' : 'Tạo tài khoản mới'}
               </h3>
               <button className="btn btn-sm" onClick={() => setAuthModalOpen(false)}>
                 ✕
@@ -1247,6 +1417,32 @@ export default function HomePage() {
                 Tạo tài khoản
               </button>
             </div>
+            <button
+              type="button"
+              className="btn btn-google"
+              onClick={handleGoogleOAuth}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                />
+              </svg>
+              <span>Đăng nhập bằng Gmail</span>
+            </button>
+            <div className="auth-divider">hoặc dùng tài khoản riêng</div>
             <form onSubmit={handleAuthSubmit} style={{ display: 'grid', gap: 10 }}>
               {authMode === 'register' && (
                 <div>
@@ -1264,15 +1460,18 @@ export default function HomePage() {
               )}
               <div>
                 <label className="kv-label" htmlFor="authEmail">
-                  Email
+                  Tên tài khoản (không bắt buộc định dạng Email)
                 </label>
                 <input
                   id="authEmail"
-                  type="email"
+                  type="text"
+                  autoComplete="username"
                   required
+                  minLength={3}
+                  maxLength={64}
                   value={authEmail}
                   onChange={(e) => setAuthEmail(e.target.value)}
-                  placeholder="ban@example.com"
+                  placeholder="vd: huynguyen hoặc ban@gmail.com"
                 />
               </div>
               <div>

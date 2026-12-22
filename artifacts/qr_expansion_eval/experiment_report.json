@@ -1,9 +1,9 @@
 {
-  "started_at_utc": "2026-11-28T16:53:39.887994+00:00",
-  "completed_at_utc": "2026-11-28T16:54:04.353887+00:00",
+  "started_at_utc": "2026-12-22T18:57:35.043966+00:00",
+  "completed_at_utc": "2026-12-22T18:58:02.255342+00:00",
   "seed": 42,
   "python": "3.13.3 (tags/v3.13.3:6280bb5, Apr  8 2025, 14:47:33) [MSC v.1943 64 bit (AMD64)]",
-  "platform": "Windows-11-10.0.26200-SP0",
+  "platform": "Windows-11-10.0.26300-SP0",
   "qr_decoding_stage_counts_multistage": {
     "stage1_opencv_raw": 101,
     "stage3_opencv_upscale_sharpen": 11,
@@ -16,8 +16,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 15.925135000361479,
-      "p95_ms": 30.981495000742154
+      "mean_ms": 19.13491497398354,
+      "p95_ms": 27.518184977816436
     },
     {
       "mode": "opencv_raw",
@@ -25,8 +25,8 @@
       "n_images": 20,
       "decode_rate": 0.1,
       "exact_url_recovery_rate": 0.1,
-      "mean_ms": 8.337684999787598,
-      "p95_ms": 9.733530001540203
+      "mean_ms": 14.7426700044889,
+      "p95_ms": 18.6780950636603
     },
     {
       "mode": "opencv_raw",
@@ -34,8 +34,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 18.934694999734347,
-      "p95_ms": 46.62825999876077
+      "mean_ms": 36.21616497985087,
+      "p95_ms": 59.49157502036542
     },
     {
       "mode": "opencv_raw",
@@ -43,8 +43,8 @@
       "n_images": 20,
       "decode_rate": 0.95,
       "exact_url_recovery_rate": 0.95,
-      "mean_ms": 19.961979999789037,
-      "p95_ms": 45.947580000574845
+      "mean_ms": 31.339384999591857,
+      "p95_ms": 42.28445993503557
     },
     {
       "mode": "opencv_raw",
@@ -52,8 +52,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 10.214199999973061,
-      "p95_ms": 12.355675000253541
+      "mean_ms": 31.49041500291787,
+      "p95_ms": 44.738514983328066
     },
     {
       "mode": "opencv_raw",
@@ -61,8 +61,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 19.252159999814467,
-      "p95_ms": 54.37490000203981
+      "mean_ms": 29.287364991614595,
+      "p95_ms": 33.706864999840036
     },
     {
       "mode": "opencv_raw",
@@ -70,8 +70,8 @@
       "n_images": 120,
       "decode_rate": 0.8416666666666667,
       "exact_url_recovery_rate": 0.8416666666666667,
-      "mean_ms": 15.437642499909998,
-      "p95_ms": 44.12227500070003
+      "mean_ms": 27.035152492074605,
+      "p95_ms": 47.401839913800345
     },
     {
       "mode": "opencv_raw",
@@ -79,8 +79,8 @@
       "n_images": 10,
       "decode_rate": 0.5,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 13.668919999327045,
-      "p95_ms": 34.602639998593034
+      "mean_ms": 20.39547999156639,
+      "p95_ms": 27.401555038522925
     },
     {
       "mode": "multistage",
@@ -88,8 +88,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 10.90178500071488,
-      "p95_ms": 12.173484999948414
+      "mean_ms": 24.34217500849627,
+      "p95_ms": 30.778320005629215
     },
     {
       "mode": "multistage",
@@ -97,8 +97,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 32.04316999981529,
-      "p95_ms": 67.48066499931159
+      "mean_ms": 37.98347499105148,
+      "p95_ms": 72.36686991527678
     },
     {
       "mode": "multistage",
@@ -106,8 +106,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 18.44184499968833,
-      "p95_ms": 49.630905000958606
+      "mean_ms": 18.40640499140136,
+      "p95_ms": 25.9777749190107
     },
     {
       "mode": "multistage",
@@ -115,8 +115,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 17.4077199999374,
-      "p95_ms": 26.381914997546122
+      "mean_ms": 18.59221998602152,
+      "p95_ms": 29.155435005668558
     },
     {
       "mode": "multistage",
@@ -124,8 +124,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 12.535534999915399,
-      "p95_ms": 14.94908499880694
+      "mean_ms": 15.012270008446649,
+      "p95_ms": 19.519324979046367
     },
     {
       "mode": "multistage",
@@ -133,8 +133,8 @@
       "n_images": 20,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 19.91055500020593,
-      "p95_ms": 39.72795499976201
+      "mean_ms": 22.719630011124536,
+      "p95_ms": 32.221189962001525
     },
     {
       "mode": "multistage",
@@ -142,8 +142,8 @@
       "n_images": 120,
       "decode_rate": 1.0,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 18.54010166671287,
-      "p95_ms": 46.18930999768053
+      "mean_ms": 22.84269583275697,
+      "p95_ms": 41.76902996841818
     },
     {
       "mode": "multistage",
@@ -151,8 +151,8 @@
       "n_images": 10,
       "decode_rate": 0.5,
       "exact_url_recovery_rate": 1.0,
-      "mean_ms": 115.19785999989836,
-      "p95_ms": 256.5096550000817
+      "mean_ms": 133.23034001514316,
+      "p95_ms": 363.5535800654905
     }
   ],
   "url_expansion_summary": [
@@ -163,8 +163,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 18.138670000553248,
-      "p95_ms": 31.035584999699495
+      "mean_ms": 23.90381001168862,
+      "p95_ms": 35.49534996855072
     },
     {
       "scenario": "shortener_1hop_301",
@@ -173,8 +173,8 @@
       "mean_hops": 1.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 25.194580000970745,
-      "p95_ms": 55.47653000139688
+      "mean_ms": 19.714819989167154,
+      "p95_ms": 40.72756997775285
     },
     {
       "scenario": "shortener_2hop_302_307",
@@ -183,8 +183,8 @@
       "mean_hops": 2.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 43.43553000035172,
-      "p95_ms": 70.17009000046525
+      "mean_ms": 23.796129983384162,
+      "p95_ms": 40.16800001263618
     },
     {
       "scenario": "multi_hop_5hop_chain",
@@ -193,8 +193,8 @@
       "mean_hops": 5.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 77.28179000005184,
-      "p95_ms": 124.87730499997264
+      "mean_ms": 50.84056998603046,
+      "p95_ms": 126.51749999495209
     },
     {
       "scenario": "qsecr_deep_11hop_chain",
@@ -203,8 +203,8 @@
       "mean_hops": 12.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 124.33487000052992,
-      "p95_ms": 241.54786499911992
+      "mean_ms": 75.51410997984931,
+      "p95_ms": 97.83204998821019
     },
     {
       "scenario": "qsecr_direct_file_ext_apk",
@@ -213,8 +213,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 0.05718000029446557,
-      "p95_ms": 0.07518000202253461
+      "mean_ms": 0.06865998730063438,
+      "p95_ms": 0.09014001116156578
     },
     {
       "scenario": "head_405_get_fallback",
@@ -223,8 +223,8 @@
       "mean_hops": 1.0,
       "get_fallback_rate": 1.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 11.268859999472625,
-      "p95_ms": 20.694264998928688
+      "mean_ms": 19.833490008022636,
+      "p95_ms": 37.87423004978333
     },
     {
       "scenario": "cross_host_domain_shift",
@@ -233,8 +233,8 @@
       "mean_hops": 1.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 1.0,
-      "mean_ms": 390.16559999981837,
-      "p95_ms": 419.2403100003503
+      "mean_ms": 378.3030500053428,
+      "p95_ms": 392.5907650089357
     },
     {
       "scenario": "redirect_loop",
@@ -243,8 +243,8 @@
       "mean_hops": 2.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 18.923190000714385,
-      "p95_ms": 39.51463500143289
+      "mean_ms": 28.10926998499781,
+      "p95_ms": 45.07926992373541
     },
     {
       "scenario": "excessive_hops_gt12",
@@ -253,8 +253,8 @@
       "mean_hops": 12.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 81.5332700007275,
-      "p95_ms": 169.766515000083
+      "mean_ms": 100.78745998907834,
+      "p95_ms": 173.28000995912586
     },
     {
       "scenario": "ssrf_private_ip_hop",
@@ -263,8 +263,8 @@
       "mean_hops": 1.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 3.3840100004454143,
-      "p95_ms": 3.5496050006258884
+      "mean_ms": 4.292970011010766,
+      "p95_ms": 4.733885050518438
     },
     {
       "scenario": "unsafe_missing_location",
@@ -273,8 +273,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 2.98423999993247,
-      "p95_ms": 3.4685200022067875
+      "mean_ms": 3.839859995059669,
+      "p95_ms": 4.353400017134845
     },
     {
       "scenario": "unsafe_js_scheme_redirect",
@@ -283,8 +283,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 17.250400000193622,
-      "p95_ms": 27.97948000006727
+      "mean_ms": 9.101179987192154,
+      "p95_ms": 24.48049997910857
     },
     {
       "scenario": "slow_timeout",
@@ -293,8 +293,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 365.99368000097456,
-      "p95_ms": 374.59039999957895
+      "mean_ms": 360.25321998167783,
+      "p95_ms": 364.9245199514553
     },
     {
       "scenario": "ssrf_default_loopback_guard",
@@ -303,8 +303,8 @@
       "mean_hops": 0.0,
       "get_fallback_rate": 0.0,
       "domain_change_rate": 0.0,
-      "mean_ms": 0.21345999994082376,
-      "p95_ms": 0.4506000004766974
+      "mean_ms": 0.3812200156971812,
+      "p95_ms": 0.6015599705278873
     }
   ],
   "e2e_summary": [
@@ -314,15 +314,15 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 0.14285714285714285,
-      "mean_total_ms": 27.41270000011095
+      "mean_total_ms": 16.879028590795183
     },
     {
       "pipeline": "baseline_opencv_no_expand",
       "condition": "low_res",
       "n_samples": 7,
-      "qr_decode_rate": 0.0,
-      "true_destination_recovery_rate": 0.0,
-      "mean_total_ms": 6.809071428766141
+      "qr_decode_rate": 0.2857142857142857,
+      "true_destination_recovery_rate": 0.14285714285714285,
+      "mean_total_ms": 7.661757125918355
     },
     {
       "pipeline": "baseline_opencv_no_expand",
@@ -330,7 +330,7 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 0.14285714285714285,
-      "mean_total_ms": 10.099057141945066
+      "mean_total_ms": 16.328271428522253
     },
     {
       "pipeline": "baseline_opencv_no_expand",
@@ -338,7 +338,7 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 0.14285714285714285,
-      "mean_total_ms": 9.503314286121167
+      "mean_total_ms": 14.34664286872638
     },
     {
       "pipeline": "proposed_multistage_with_expand",
@@ -346,7 +346,7 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 1.0,
-      "mean_total_ms": 107.09994285727069
+      "mean_total_ms": 117.33297140537096
     },
     {
       "pipeline": "proposed_multistage_with_expand",
@@ -354,7 +354,7 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 1.0,
-      "mean_total_ms": 144.52847142872218
+      "mean_total_ms": 135.9415428513395
     },
     {
       "pipeline": "proposed_multistage_with_expand",
@@ -362,7 +362,7 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 1.0,
-      "mean_total_ms": 135.48128571398723
+      "mean_total_ms": 120.31242855092776
     },
     {
       "pipeline": "proposed_multistage_with_expand",
@@ -370,15 +370,15 @@
       "n_samples": 7,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 1.0,
-      "mean_total_ms": 118.40781428535203
+      "mean_total_ms": 122.3466999862077
     },
     {
       "pipeline": "baseline_opencv_no_expand",
       "condition": "OVERALL",
       "n_samples": 28,
-      "qr_decode_rate": 0.75,
-      "true_destination_recovery_rate": 0.10714285714285714,
-      "mean_total_ms": 13.45603571423583
+      "qr_decode_rate": 0.8214285714285714,
+      "true_destination_recovery_rate": 0.14285714285714285,
+      "mean_total_ms": 13.803925003490544
     },
     {
       "pipeline": "proposed_multistage_with_expand",
@@ -386,7 +386,7 @@
       "n_samples": 28,
       "qr_decode_rate": 1.0,
       "true_destination_recovery_rate": 1.0,
-      "mean_total_ms": 126.37937857133304
+      "mean_total_ms": 123.98341069846148
     }
   ],
   "figures": [

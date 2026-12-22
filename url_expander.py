@@ -233,6 +233,7 @@ class URLExpander:
         allow_localhost: bool = False,
         inspect_meta_refresh: bool = True,
         skip_direct_file_extensions: bool = True,
+        max_total_timeout: float | None = None,
     ) -> None:
         self.timeout = timeout
         self.max_redirects = max_redirects
@@ -241,6 +242,12 @@ class URLExpander:
         self.allow_localhost = allow_localhost
         self.inspect_meta_refresh = inspect_meta_refresh
         self.skip_direct_file_extensions = skip_direct_file_extensions
+        self.max_total_timeout = max_total_timeout
+
+    def _remaining_budget(self, started: float) -> float | None:
+        if self.max_total_timeout is None:
+            return None
+        return self.max_total_timeout - (time.perf_counter() - started)
 
     def expand(self, raw_url: str) -> URLExpansionResult:
         started = time.perf_counter()
@@ -302,6 +309,45 @@ class URLExpander:
                 {"User-Agent": self.user_agent, "Accept": "*/*"}
             )
             for hop in range(self.max_redirects + 1):
+                remaining = self._remaining_budget(started)
+                if remaining is not None and remaining <= 0.15:
+                    if hop > 0:
+                        final_dom = extract_registered_domain(current)
+                        return URLExpansionResult(
+                            initial_url=str(raw_url),
+                            normalized_initial_url=normalized,
+                            final_url=current,
+                            initial_domain=initial_domain,
+                            final_domain=final_dom,
+                            status="expanded_partial",
+                            redirect_count=hop,
+                            url_changed=(current != normalized),
+                            domain_changed=(final_dom != initial_domain),
+                            used_get_fallback=used_get_fallback,
+                            meta_refresh_detected=False,
+                            meta_refresh_target=None,
+                            elapsed_ms=1000.0 * (time.perf_counter() - started),
+                            error="URL expansion budget exceeded; using last resolved hop",
+                            redirect_chain=chain,
+                        )
+                    return URLExpansionResult(
+                        initial_url=str(raw_url),
+                        normalized_initial_url=normalized,
+                        final_url=None,
+                        initial_domain=initial_domain,
+                        final_domain="",
+                        status="timeout",
+                        redirect_count=0,
+                        url_changed=False,
+                        domain_changed=False,
+                        used_get_fallback=used_get_fallback,
+                        meta_refresh_detected=False,
+                        meta_refresh_target=None,
+                        elapsed_ms=1000.0 * (time.perf_counter() - started),
+                        error="URL expansion timed out before first response",
+                        redirect_chain=chain,
+                    )
+
                 if current in visited_urls:
                     return URLExpansionResult(
                         initial_url=str(raw_url),
@@ -366,6 +412,11 @@ class URLExpander:
                         redirect_chain=chain,
                     )
 
+                req_timeout = (
+                    min(self.timeout, remaining)
+                    if remaining is not None
+                    else self.timeout
+                )
                 method = "HEAD"
                 resp: requests.Response | None = None
                 try:
@@ -373,18 +424,27 @@ class URLExpander:
                         method,
                         current,
                         allow_redirects=False,
-                        timeout=(self.timeout, self.timeout),
+                        timeout=(req_timeout, req_timeout),
                         stream=True,
                     )
-                    if resp.status_code in {403, 405} or resp.status_code >= 500:
+                    rem_after_head = self._remaining_budget(started)
+                    can_retry_get = rem_after_head is None or rem_after_head > 0.35
+                    if can_retry_get and (
+                        resp.status_code in {403, 405} or resp.status_code >= 500
+                    ):
                         resp.close()
                         method = "GET"
                         used_get_fallback = True
+                        get_timeout = (
+                            min(self.timeout, rem_after_head)
+                            if rem_after_head is not None
+                            else self.timeout
+                        )
                         resp = sess.request(
                             method,
                             current,
                             allow_redirects=False,
-                            timeout=(self.timeout, self.timeout),
+                            timeout=(get_timeout, get_timeout),
                             stream=True,
                             headers={"Range": "bytes=0-4095"},
                         )

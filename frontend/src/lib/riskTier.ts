@@ -14,16 +14,16 @@ function lerp(a: number, b: number, t: number): number {
   return Math.round(a + (b - a) * Math.max(0, Math.min(1, t)));
 }
 
-/** Smoothly interpolate RGB color from Green (#10b981) -> Yellow (#eab308) -> Red (#ef4444). */
+/** Smoothly interpolate RGB color aligned to exact 0%-10%-30%-50%-70%-100% risk segments. */
 export function interpolateRiskColor(prob: number): string {
   const p = Math.max(0, Math.min(1, prob));
   const stops: Array<[number, [number, number, number]]> = [
-    [0.0, [16, 185, 129]],   // #10b981 green
-    [0.2, [132, 204, 22]],  // #84cc16 lime-green
-    [0.4, [234, 179, 8]],   // #eab308 yellow
-    [0.6, [249, 115, 22]],  // #f97316 orange
-    [0.85, [239, 68, 68]],  // #ef4444 red
-    [1.0, [220, 38, 38]],   // #dc2626 deep red
+    [0.0, [16, 185, 129]],   // 0%: #10b981 green
+    [0.1, [34, 197, 94]],    // 10%: #22c55e emerald-green
+    [0.3, [234, 179, 8]],    // 30%: #eab308 yellow
+    [0.5, [249, 115, 22]],   // 50%: #f97316 orange
+    [0.7, [239, 68, 68]],    // 70%: #ef4444 red
+    [1.0, [185, 28, 28]],    // 100%: #b91c1c deep red
   ];
   for (let i = 0; i < stops.length - 1; i++) {
     const [p0, c0] = stops[i];
@@ -33,8 +33,21 @@ export function interpolateRiskColor(prob: number): string {
       return `rgb(${lerp(c0[0], c1[0], t)}, ${lerp(c0[1], c1[1], t)}, ${lerp(c0[2], c1[2], t)})`;
     }
   }
-  return 'rgb(220, 38, 38)';
+  return 'rgb(185, 28, 28)';
 }
+
+export const RISK_SEGMENTS: Array<{
+  tierKey: Exclude<RiskTierInfo['tierKey'], 'other'>;
+  rangeLabel: string;
+  shortLabel: string;
+  dotColor: string;
+}> = [
+  { tierKey: 'very_safe', rangeLabel: '0% – 10%', shortLabel: 'Rất an toàn', dotColor: '#10b981' },
+  { tierKey: 'potential', rangeLabel: '10% – 30%', shortLabel: 'Tiềm ẩn', dotColor: '#84cc16' },
+  { tierKey: 'high_caution', rangeLabel: '30% – 50%', shortLabel: 'Nguy cơ cao', dotColor: '#eab308' },
+  { tierKey: 'malicious', rangeLabel: '50% – 70%', shortLabel: 'Độc hại', dotColor: '#f97316' },
+  { tierKey: 'critical', rangeLabel: '70% – 100%', shortLabel: 'Cực kỳ nguy hiểm', dotColor: '#ef4444' },
+];
 
 export function getRiskTier(
   probPhishing: number | null,
@@ -119,10 +132,10 @@ export function getRiskTier(
 
   return {
     tierKey: 'critical',
-    rangeLabel: '> 70%',
+    rangeLabel: '70% – 100%',
     headline: 'CỰC KỲ NGUY HIỂM — ĐƯỜNG LINK LỪA ĐẢO',
     advice:
-      'Cảnh báo mức đỏ (> 70%): Đường link độc hại / lừa đảo mức độ nghiêm trọng, TUYỆT ĐỐI KHÔNG TRUY CẬP hoặc cung cấp thông tin cá nhân.',
+      'Cảnh báo mức đỏ (70% – 100%): Đường link độc hại / lừa đảo mức độ nghiêm trọng, TUYỆT ĐỐI KHÔNG TRUY CẬP hoặc cung cấp thông tin cá nhân.',
     color: smoothColor,
     textColor: '#fca5a5',
     bg: 'rgba(239, 68, 68, 0.2)',

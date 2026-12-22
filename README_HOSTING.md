@@ -40,6 +40,10 @@ Lưu ý: tệp trọng số `models/distilbert_quishing/model.safetensors` có k
    - `REQUIRE_MONGODB`: `true`
    - `DEFAULT_ADMIN_EMAIL`: `huynguyen2542004@gmail.com`
    - `CORS_ORIGIN`: `https://<ten-app-cua-ban>.vercel.app`
+   - *(Tùy chọn - Đăng nhập Gmail bằng Google OAuth 2.0)*:
+     - `GOOGLE_CLIENT_ID`: Client ID tạo từ **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client IDs (Web application)**.
+     - `GOOGLE_CLIENT_SECRET`: Client Secret tương ứng.
+     - `GOOGLE_REDIRECT_URI`: `https://<ten-app-cua-ban>.vercel.app/api/auth/google/callback` (khai báo trùng khớp trong mục **Authorized redirect URIs** trên Google Cloud Console; khi chạy local thêm thêm `http://localhost:3000/api/auth/google/callback`).
    - *(Nếu dùng HF/URL cho model)* `QUISHING_HF_REPO` hoặc `QUISHING_MODEL_BUNDLE_URL`
 4. Sau khi deploy xong, kiểm tra `https://<ten-backend>.onrender.com/api/health` trả về `"status": "ok"`, `"database": "mongodb"`, `"ml_service": {"status": "ok"}`.
 
