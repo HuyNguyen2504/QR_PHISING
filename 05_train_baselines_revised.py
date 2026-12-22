@@ -891,6 +891,15 @@ def main() -> None:
         results_dir / "baseline_multiseed_summary.csv",
     )
 
+    from training_docx_reporter import export_baselines_docx
+
+    docx_paths = export_baselines_docx(
+        results_dir / "baseline_multiseed_summary.csv",
+        results_dir / "baseline_multiseed_results.csv",
+    )
+    for dp in docx_paths:
+        print("DOCX Report:", dp.resolve())
+
 
 if __name__ == "__main__":
     main()

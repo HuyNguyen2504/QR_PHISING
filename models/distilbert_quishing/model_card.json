@@ -1,0 +1,46 @@
+{
+  "model_name": "distilbert-base-uncased",
+  "saved_at_utc": "2026-12-16T08:28:50.290381+00:00",
+  "seed": 42,
+  "max_len": 72,
+  "epochs": 4,
+  "unfreeze_from_layer": 5,
+  "scheme_www_stripped": true,
+  "length_matched_sampling": true,
+  "truncation_augmentation_prob": 0.15,
+  "decision_threshold": 0.48,
+  "distilbert_temperature": 0.989,
+  "calibrator_weight": 0.5,
+  "calibrator_file": "tfidf_calibrator.joblib",
+  "train_samples": 15000,
+  "val_samples": 1500,
+  "test_samples": 1500,
+  "domain_disjoint_verified": true,
+  "cuda_used": false,
+  "device_name": "cpu",
+  "training_seconds": 994.01,
+  "test_metrics": {
+    "accuracy": 0.8873333333333333,
+    "precision": 0.9167862266857962,
+    "recall": 0.852,
+    "specificity": 0.9226666666666666,
+    "f1": 0.8832066344160332,
+    "roc_auc": 0.9561742222222221,
+    "average_precision": 0.9537834811351495,
+    "standalone_distilbert": {
+      "accuracy": 0.868,
+      "precision": 0.8876404494382022,
+      "recall": 0.8426666666666667,
+      "specificity": 0.8933333333333333,
+      "f1": 0.8645690834473324,
+      "roc_auc": 0.9463715555555556,
+      "average_precision": 0.9394690234289775
+    }
+  },
+  "confusion_matrix": {
+    "tn": 692,
+    "fp": 58,
+    "fn": 111,
+    "tp": 639
+  }
+}

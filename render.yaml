@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: quishing-guard-backend
+    runtime: docker
+    dockerfilePath: ./render.Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: PORT
+        value: 4000
+      - key: NODE_ENV
+        value: production
+      - key: REQUIRE_MONGODB
+        value: "true"
+      - key: MONGODB_DB_NAME
+        value: quishing_guard
+      - key: MONGODB_URI
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: DEFAULT_ADMIN_EMAIL
+        value: huynguyen2542004@gmail.com
+      - key: QUISHING_MODEL_BUNDLE_URL
+        sync: false
+      - key: QUISHING_HF_REPO
+        sync: false

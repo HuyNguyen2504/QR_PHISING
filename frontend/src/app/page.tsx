@@ -1,0 +1,1304 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import AdminFeedbackChart from '@/components/AdminFeedbackChart';
+import { getRiskTier } from '@/lib/riskTier';
+import type { AdminInfo, EvaluationStats, ScanResult, UserProfile } from '@/types/quishing';
+
+type TabKey = 'scan' | 'history' | 'community' | 'eval';
+
+interface BarcodeDetectorLike {
+  detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
+}
+
+export default function HomePage() {
+  const [activeTab, setActiveTab] = useState<TabKey>('scan');
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [authLoaded, setAuthLoaded] = useState(false);
+  const [modelSubtitle, setModelSubtitle] = useState(
+    'Next.js Frontend + Node.js Backend + DistilBERT & URL Expansion'
+  );
+
+  // Auth modal
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPass, setAuthPass] = useState('');
+  const [authName, setAuthName] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  // Scan state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileCamInputRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const camStreamRef = useRef<MediaStream | null>(null);
+  const camLoopBusyRef = useRef(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [previewSrc, setPreviewSrc] = useState<string>('');
+  const [initialNote, setInitialNote] = useState('');
+  const [scanning, setScanning] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const [cameraStatus, setCameraStatus] = useState('');
+  const [currentScan, setCurrentScan] = useState<ScanResult | null>(null);
+  const [resultNote, setResultNote] = useState('');
+  const [commentText, setCommentText] = useState('');
+
+  // Lists & stats (admin-only for community & eval)
+  const [historyItems, setHistoryItems] = useState<ScanResult[]>([]);
+  const [historyNotes, setHistoryNotes] = useState<Record<string, string>>({});
+  const [communityItems, setCommunityItems] = useState<ScanResult[]>([]);
+  const [evalStats, setEvalStats] = useState<EvaluationStats | null>(null);
+  const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null);
+  const [transferTargetEmail, setTransferTargetEmail] = useState('');
+  const [transferPassword, setTransferPassword] = useState('');
+  const [transferring, setTransferring] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 3000);
+  }, []);
+
+  const refreshAuth = useCallback(async () => {
+    try {
+      const res = await fetch('/api/auth/me', { credentials: 'include' });
+      const data = await res.json();
+      setUser(data.authenticated ? data.user : null);
+    } finally {
+      setAuthLoaded(true);
+    }
+  }, []);
+
+  const loadHistory = useCallback(async () => {
+    const res = await fetch('/api/history', { credentials: 'include' });
+    if (!res.ok) return;
+    const data = await res.json();
+    const items: ScanResult[] = data.items || [];
+    setHistoryItems(items);
+    const notesMap: Record<string, string> = {};
+    items.forEach((it) => {
+      notesMap[it.scan_id] = it.user_note || '';
+    });
+    setHistoryNotes(notesMap);
+  }, []);
+
+  const loadCommunity = useCallback(async () => {
+    const res = await fetch('/api/community/recent?limit=25', { credentials: 'include' });
+    if (!res.ok) return;
+    const data = await res.json();
+    setCommunityItems(data.items || []);
+  }, []);
+
+  const loadEvalStats = useCallback(async () => {
+    const [evalRes, adminRes] = await Promise.all([
+      fetch('/api/evaluation/stats', { credentials: 'include' }),
+      fetch('/api/admin/info', { credentials: 'include' }),
+    ]);
+    if (evalRes.ok) {
+      setEvalStats(await evalRes.json());
+    }
+    if (adminRes.ok) {
+      setAdminInfo(await adminRes.json());
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAuth();
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((h) => {
+        const f1 = h?.model_card?.test_metrics?.f1;
+        if (typeof f1 === 'number') {
+          setModelSubtitle(
+            `Next.js + Node.js + DistilBERT (${String(h.device || 'cpu').toUpperCase()}, Test F1=${(f1 * 100).toFixed(2)}%) + URL Expansion`
+          );
+        }
+      })
+      .catch(() => { });
+  }, [refreshAuth]);
+
+  useEffect(() => {
+    if (!user?.is_admin && (activeTab === 'community' || activeTab === 'eval')) {
+      setActiveTab('scan');
+      setCommunityItems([]);
+      setEvalStats(null);
+      setAdminInfo(null);
+      return;
+    }
+    if (activeTab === 'history' && user) loadHistory();
+    if (activeTab === 'community' && user?.is_admin) loadCommunity();
+    if (activeTab === 'eval' && user?.is_admin) loadEvalStats();
+  }, [activeTab, user, loadHistory, loadCommunity, loadEvalStats]);
+
+  function onSelectFile(file: File) {
+    setSelectedFile(file);
+    const reader = new FileReader();
+    reader.onload = (ev) => setPreviewSrc(String(ev.target?.result || ''));
+    reader.readAsDataURL(file);
+  }
+
+  const submitScanFile = useCallback(
+    async (fileToScan: File) => {
+      setScanning(true);
+      try {
+        const form = new FormData();
+        form.append('file', fileToScan);
+        const qNote = user ? initialNote.trim() : '';
+        const res = await fetch(`/api/scan?note=${encodeURIComponent(qNote)}`, {
+          method: 'POST',
+          body: form,
+          credentials: 'include',
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.detail || 'Lỗi khi quét ảnh QR.');
+          return;
+        }
+        setCurrentScan(data);
+        setResultNote(data.user_note || '');
+        showToast('Đã giải mã QR, mở rộng URL và phân tích thành công!');
+      } finally {
+        setScanning(false);
+      }
+    },
+    [initialNote, showToast, user]
+  );
+
+  async function handleScan() {
+    if (!selectedFile) return;
+    await submitScanFile(selectedFile);
+  }
+
+  const stopCamera = useCallback(() => {
+    if (camStreamRef.current) {
+      camStreamRef.current.getTracks().forEach((t) => t.stop());
+      camStreamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    camLoopBusyRef.current = false;
+    setCameraOpen(false);
+    setCameraStatus('');
+  }, []);
+
+  const startCamera = useCallback(
+    async (facing: 'environment' | 'user' = cameraFacing) => {
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        showToast(
+          'Trình duyệt không hỗ trợ Camera trực tiếp. Hãy dùng nút "Chụp ảnh bằng Camera điện thoại".'
+        );
+        return;
+      }
+      stopCamera();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        camStreamRef.current = stream;
+        setCameraFacing(facing);
+        setCameraOpen(true);
+        setCameraStatus('Đưa mã QR vào khung... Đang tự động nhận diện.');
+      } catch {
+        showToast(
+          'Không mở được camera trực tiếp (kiểm tra quyền Camera hoặc dùng nút Chụp ảnh Camera điện thoại bên dưới).'
+        );
+      }
+    },
+    [cameraFacing, showToast, stopCamera]
+  );
+
+  useEffect(() => {
+    if (!cameraOpen || !videoRef.current || !camStreamRef.current) return;
+    const videoEl = videoRef.current;
+    videoEl.srcObject = camStreamRef.current;
+    videoEl.play().catch(() => { });
+
+    let cancelled = false;
+    let detector: BarcodeDetectorLike | null = null;
+    const win = window as unknown as {
+      BarcodeDetector?: new (opts: { formats: string[] }) => BarcodeDetectorLike;
+    };
+    if (typeof win.BarcodeDetector === 'function') {
+      try {
+        detector = new win.BarcodeDetector({ formats: ['qr_code'] });
+      } catch {
+        detector = null;
+      }
+    }
+
+    const captureFrameBlob = async (): Promise<Blob | null> => {
+      if (!videoEl.videoWidth || !videoEl.videoHeight) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = videoEl.videoWidth;
+      canvas.height = videoEl.videoHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      return await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+      );
+    };
+
+    const timer = window.setInterval(async () => {
+      if (cancelled || camLoopBusyRef.current || scanning) return;
+      if (videoEl.readyState < 2 || !videoEl.videoWidth) return;
+      camLoopBusyRef.current = true;
+      try {
+        let detected = false;
+        if (detector) {
+          const codes = await detector.detect(videoEl);
+          if (codes.length > 0) detected = true;
+        }
+        const blob = await captureFrameBlob();
+        if (!blob || cancelled) return;
+
+        if (!detected) {
+          const fd = new FormData();
+          fd.append('file', blob, 'camera_frame.jpg');
+          const decRes = await fetch('/api/qr-decode', { method: 'POST', body: fd });
+          if (decRes.ok) {
+            const dec = await decRes.json();
+            if (dec?.decoded_ok) detected = true;
+          }
+        }
+
+        if (detected && !cancelled) {
+          const capturedFile = new File([blob], `qr_camera_${Date.now()}.jpg`, {
+            type: 'image/jpeg',
+          });
+          stopCamera();
+          onSelectFile(capturedFile);
+          showToast('Đã nhận diện mã QR từ Camera! Đang phân tích...');
+          await submitScanFile(capturedFile);
+        }
+      } catch {
+        // Ignore transient camera frame errors
+      } finally {
+        camLoopBusyRef.current = false;
+      }
+    }, detector ? 450 : 1100);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [cameraOpen, scanning, showToast, stopCamera, submitScanFile]);
+
+  useEffect(() => {
+    return () => {
+      if (camStreamRef.current) {
+        camStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
+    };
+  }, []);
+
+  async function handleManualCameraSnap() {
+    const videoEl = videoRef.current;
+    if (!videoEl || !videoEl.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.94)
+    );
+    if (!blob) return;
+    const file = new File([blob], `qr_snap_${Date.now()}.jpg`, { type: 'image/jpeg' });
+    stopCamera();
+    onSelectFile(file);
+    await submitScanFile(file);
+  }
+
+  async function handleVote(isCorrect: boolean) {
+    if (!currentScan) return;
+    const res = await fetch(`/api/scans/${currentScan.scan_id}/vote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ is_correct: isCorrect }),
+    });
+    if (res.ok) {
+      const updated = await res.json();
+      setCurrentScan(updated);
+      showToast(isCorrect ? 'Đã vote: Kết quả ĐÚNG.' : 'Đã vote: Kết quả SAI.');
+    }
+  }
+
+  async function handlePostComment() {
+    if (!currentScan || !commentText.trim()) return;
+    const res = await fetch(`/api/scans/${currentScan.scan_id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ comment_text: commentText.trim() }),
+    });
+    if (res.ok) {
+      setCommentText('');
+      setCurrentScan(await res.json());
+      showToast('Đã đăng bình luận.');
+    }
+  }
+
+  async function handleSaveNote(scanId: string, noteVal: string) {
+    const res = await fetch(`/api/scans/${scanId}/note`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ note: noteVal }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      showToast(data.detail || 'Không lưu được ghi chú.');
+      return;
+    }
+    if (currentScan && currentScan.scan_id === scanId) {
+      setCurrentScan(data);
+      setResultNote(data.user_note || '');
+    }
+    showToast('Đã lưu ghi chú cá nhân!');
+  }
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthError('');
+    const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const payload: Record<string, string> = {
+      email: authEmail.trim(),
+      password: authPass,
+    };
+    if (authMode === 'register') payload.display_name = authName.trim();
+
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      setAuthError(data.detail || 'Xác thực thất bại.');
+      return;
+    }
+    setAuthModalOpen(false);
+    setAuthPass('');
+    await refreshAuth();
+    showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
+  }
+
+  async function handleLogout() {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    setUser(null);
+    setHistoryItems([]);
+    setCommunityItems([]);
+    setEvalStats(null);
+    setAdminInfo(null);
+    setActiveTab('scan');
+    showToast('Đã đăng xuất.');
+  }
+
+  async function handleTransferAdmin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!transferTargetEmail.trim() || !transferPassword) return;
+    setTransferring(true);
+    try {
+      const res = await fetch('/api/admin/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          target_email: transferTargetEmail.trim(),
+          current_password: transferPassword,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || 'Chuyển giao quyền Admin thất bại.');
+        return;
+      }
+      setTransferTargetEmail('');
+      setTransferPassword('');
+      setCommunityItems([]);
+      setEvalStats(null);
+      setAdminInfo(null);
+      setActiveTab('scan');
+      await refreshAuth();
+      showToast(`Đã chuyển giao quyền Admin sang ${data.new_admin}.`);
+    } finally {
+      setTransferring(false);
+    }
+  }
+
+  async function openScanDetail(scanId: string) {
+    const res = await fetch(`/api/scans/${scanId}`, { credentials: 'include' });
+    if (!res.ok) return;
+    const scan: ScanResult = await res.json();
+    setCurrentScan(scan);
+    setResultNote(scan.user_note || '');
+    setActiveTab('scan');
+  }
+
+  function renderScanCard(s: ScanResult, allowNoteEdit: boolean) {
+    const tier = getRiskTier(s.prob_phishing, s.predicted_label);
+    const probStr =
+      s.prob_phishing !== null ? ` (${(s.prob_phishing * 100).toFixed(1)}% Phishing)` : '';
+    return (
+      <div key={s.scan_id} className="history-card">
+        <img className="history-thumb" src={s.image_url} alt="QR" />
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <span
+                className="badge"
+                style={{ background: tier.color, color: tier.badgeTextColor }}
+              >
+                {tier.headline}
+                {probStr}
+              </span>
+              <span className="muted" style={{ marginLeft: 8 }}>
+                {new Date(s.created_at_utc).toLocaleString('vi-VN')}
+              </span>
+            </div>
+            <button className="btn btn-sm" onClick={() => openScanDetail(s.scan_id)}>
+              Xem chi tiết / Vote &amp; Bình luận
+            </button>
+          </div>
+          <div className="mono" style={{ marginTop: 6 }}>
+            <strong>URL QR:</strong> {s.initial_url || s.raw_payload || '—'}
+          </div>
+          <div className="mono" style={{ marginTop: 3 }}>
+            <strong>
+              Đích đến ({s.expansion_status}, {s.redirect_count} hop):
+            </strong>{' '}
+            {s.final_url || '—'}
+          </div>
+          <div className="muted" style={{ marginTop: 4 }}>
+            Vote: Đúng {s.votes_correct} • Sai {s.votes_incorrect} • Bình luận: {s.comments.length}
+          </div>
+          {allowNoteEdit ? (
+            <div className="input-row">
+              <input
+                type="text"
+                value={historyNotes[s.scan_id] ?? ''}
+                onChange={(e) =>
+                  setHistoryNotes((prev) => ({ ...prev, [s.scan_id]: e.target.value }))
+                }
+                placeholder="Nhập ghi chú cá nhân cho ảnh QR này..."
+              />
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => handleSaveNote(s.scan_id, historyNotes[s.scan_id] ?? '')}
+              >
+                Lưu note
+              </button>
+            </div>
+          ) : (
+            s.user_note && (
+              <div className="muted" style={{ marginTop: 6 }}>
+                Ghi chú: {s.user_note}
+              </div>
+            )
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="container">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-icon">QR</div>
+          <div>
+            <h1>Quishing Guard — Kiểm tra mã QR Lừa đảo</h1>
+            <p>{modelSubtitle}</p>
+          </div>
+        </div>
+        <div className="auth-box">
+          {!authLoaded ? (
+            <span className="muted">Đang kiểm tra phiên...</span>
+          ) : user ? (
+            <>
+              <span className="badge badge-muted">{user.email}</span>
+              {user.is_admin && <span className="badge badge-admin">ADMIN</span>}
+              <button className="btn btn-sm" onClick={handleLogout}>
+                Đăng xuất
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthModalOpen(true);
+                }}
+              >
+                Đăng nhập
+              </button>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthModalOpen(true);
+                }}
+              >
+                Tạo tài khoản Email
+              </button>
+            </>
+          )}
+        </div>
+      </header>
+
+      <nav className="tabs">
+        <button
+          className={`tab-btn ${activeTab === 'scan' ? 'active' : ''}`}
+          onClick={() => setActiveTab('scan')}
+        >
+          1. Quét &amp; Phân tích QR
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'history' ? 'active' : ''}`}
+          onClick={() => setActiveTab('history')}
+        >
+          2. Lịch sử &amp; Ghi chú của tôi
+        </button>
+        {user?.is_admin && (
+          <>
+            <button
+              className={`tab-btn ${activeTab === 'community' ? 'active' : ''}`}
+              onClick={() => setActiveTab('community')}
+            >
+              3. Dữ liệu quét thu thập (Admin)
+            </button>
+            <button
+              className={`tab-btn ${activeTab === 'eval' ? 'active' : ''}`}
+              onClick={() => setActiveTab('eval')}
+            >
+              4. Đánh giá &amp; Chuyển giao Admin
+            </button>
+          </>
+        )}
+      </nav>
+
+      {/* TAB 1: SCAN */}
+      {activeTab === 'scan' && (
+        <div className="grid-2">
+          <div className="card">
+            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Quét Camera hoặc Tải ảnh QR</h2>
+
+            <div className="scan-actions-row">
+              <button
+                type="button"
+                className={`btn ${cameraOpen ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => (cameraOpen ? stopCamera() : startCamera(cameraFacing))}
+              >
+                {cameraOpen ? 'Đóng Camera trực tiếp' : 'Quét bằng Camera trực tiếp'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => mobileCamInputRef.current?.click()}
+              >
+                Chụp ảnh từ Camera điện thoại
+              </button>
+              <input
+                ref={mobileCamInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    const f = e.target.files[0];
+                    onSelectFile(f);
+                    submitScanFile(f);
+                  }
+                }}
+              />
+            </div>
+
+            {cameraOpen && (
+              <div className="camera-box">
+                <div className="camera-viewport">
+                  <video ref={videoRef} playsInline muted autoPlay />
+                  <div className="camera-reticle">
+                    <div className="camera-reticle-box" />
+                  </div>
+                </div>
+                <div className="camera-controls">
+                  <span className="muted" style={{ flex: '1 1 180px' }}>
+                    {cameraStatus || 'Đưa mã QR vào khung...'}
+                  </span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        startCamera(cameraFacing === 'environment' ? 'user' : 'environment')
+                      }
+                    >
+                      Đổi Camera ({cameraFacing === 'environment' ? 'Sau' : 'Trước'})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={scanning}
+                      onClick={handleManualCameraSnap}
+                    >
+                      Chụp &amp; Quét ngay
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div
+              className={`dropzone ${dragOver ? 'dragover' : ''}`}
+              onClick={() => fileInputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                if (e.dataTransfer.files.length) onSelectFile(e.dataTransfer.files[0]);
+              }}
+            >
+              <p style={{ margin: '0 0 6px', fontWeight: 600 }}>
+                Kéo thả ảnh QR vào đây hoặc bấm để chọn tệp
+              </p>
+              <p className="muted" style={{ margin: 0 }}>
+                Hỗ trợ PNG, JPG, JPEG, WEBP, BMP (tối đa 10 MB)
+              </p>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,.bmp,image/*"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  if (e.target.files?.length) onSelectFile(e.target.files[0]);
+                }}
+              />
+            </div>
+
+            {previewSrc && (
+              <div className="preview-wrap">
+                <img src={previewSrc} alt="QR Preview" />
+                <p className="muted">
+                  {selectedFile?.name} ({((selectedFile?.size || 0) / 1024).toFixed(1)} KB)
+                </p>
+              </div>
+            )}
+
+            {user && (
+              <div style={{ marginTop: 14 }}>
+                <label className="kv-label" htmlFor="initNote">
+                  Ghi chú cá nhân (tùy chọn)
+                </label>
+                <textarea
+                  id="initNote"
+                  rows={2}
+                  value={initialNote}
+                  onChange={(e) => setInitialNote(e.target.value)}
+                  placeholder="Ví dụ: QR dán tại cây ATM / gửi qua email..."
+                />
+              </div>
+            )}
+
+            <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button
+                className="btn btn-primary"
+                disabled={!selectedFile || scanning}
+                onClick={handleScan}
+              >
+                {scanning ? 'Đang xử lý...' : 'Kiểm tra QR & Mở rộng URL'}
+              </button>
+              {scanning && (
+                <span className="muted">
+                  Đang giải mã QR, truy vết chuyển hướng HTTP và suy luận DistilBERT...
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="card">
+            <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Kết quả phân tích</h2>
+            {!currentScan ? (
+              <div className="muted">
+                Tải lên một ảnh QR ở bên trái để xem: (1) kết quả giải mã &amp; chuẩn hóa URL, (2)
+                liên kết đích thực sự sau chuỗi chuyển hướng HTTP, và (3) dự đoán lừa đảo từ mô
+                hình nhẹ <strong>DistilBERT</strong>.
+              </div>
+            ) : (() => {
+              const risk = getRiskTier(currentScan.prob_phishing, currentScan.predicted_label);
+              const pctPos =
+                currentScan.prob_phishing !== null
+                  ? Math.max(1, Math.min(99, currentScan.prob_phishing * 100))
+                  : 0;
+              return (
+                <div>
+                  <div
+                    className="verdict"
+                    style={{
+                      background: risk.bg,
+                      borderColor: risk.border,
+                    }}
+                  >
+                    <div style={{ flex: '1 1 220px' }}>
+                      <div style={{ fontSize: '1.08rem', fontWeight: 800, color: risk.textColor }}>
+                        {risk.headline}{' '}
+                        {currentScan.prob_phishing !== null && (
+                          <span style={{ fontSize: '0.92rem', opacity: 0.9 }}>
+                            ({risk.rangeLabel})
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ marginTop: 4, fontSize: '0.9rem', fontWeight: 600 }}>
+                        {risk.advice}
+                      </div>
+                      <div className="muted" style={{ marginTop: 4 }}>
+                        {/* {currentScan.predicted_label_id !== null
+                        ? `Nhãn mô hình: ${currentScan.predicted_label} • ${currentScan.model_name} • ${currentScan.inference_ms.toFixed(1)} ms`
+                        : currentScan.expansion_error} */}
+                      </div>
+                    </div>
+                    <span
+                      className="badge"
+                      style={{
+                        background: risk.color,
+                        color: risk.badgeTextColor,
+                        fontSize: '0.84rem',
+                        padding: '5px 12px',
+                      }}
+                    >
+                      {currentScan.prob_phishing !== null
+                        ? `${(currentScan.prob_phishing * 100).toFixed(1)}% Phishing`
+                        : currentScan.predicted_label}
+                    </span>
+                  </div>
+
+                  {currentScan.prob_phishing !== null && currentScan.prob_benign !== null && (
+                    <div className="risk-scale-wrap">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: 6, flexWrap: 'wrap', gap: 6 }}>
+                        <span>Mức độ rủi ro</span>
+                        <strong style={{ color: risk.textColor }}>
+                          {(currentScan.prob_phishing * 100).toFixed(2)}% Phishing ({(currentScan.prob_benign * 100).toFixed(2)}% Benign)
+                        </strong>
+                      </div>
+                      <div className="risk-gradient-track">
+                        <div className="risk-marker" style={{ left: `${pctPos}%` }} />
+                      </div>
+                      <div className="risk-scale-ticks">
+                        <span>0% Rất an toàn</span>
+                        <span>10% Tiềm ẩn</span>
+                        <span>30% Nguy cơ cao</span>
+                        <span>50% Độc hại</span>
+                        <span>70%+ Nguy hiểm</span>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="kv-list">
+                    <div className="kv-item">
+                      <div className="kv-label">Đích đến thực sự của URL</div>
+                      <div className="mono">
+                        {currentScan.final_url ||
+                          (currentScan.initial_url
+                            ? `${currentScan.initial_url} (Không mở rộng được: ${currentScan.expansion_error || currentScan.expansion_status})`
+                            : '—')}
+                      </div>
+                    </div>
+                    <div className="kv-item">
+                      <div className="kv-label">URL gốc giải mã từ QR &amp; Chuỗi mở rộng</div>
+                      <div className="mono">{currentScan.initial_url || '—'}</div>
+                      <div className="muted" style={{ marginTop: 4 }}>
+                        Trạng thái: {currentScan.expansion_status} | Số hop:{' '}
+                        {currentScan.redirect_count}
+                        {currentScan.domain_changed &&
+                          ` | ĐỔI TÊN MIỀN (${currentScan.initial_domain} -> ${currentScan.final_domain})`}
+                        {currentScan.initial_prob_phishing !== null &&
+                          currentScan.final_url &&
+                          currentScan.final_url !== currentScan.initial_url &&
+                          currentScan.prob_phishing !== null &&
+                          ` | Điểm Phishing URL gốc: ${(currentScan.initial_prob_phishing * 100).toFixed(1)}% -> Đích: ${(currentScan.prob_phishing * 100).toFixed(1)}%`}
+                      </div>
+                    </div>
+                    <div className="kv-item">
+                      <div className="kv-label">Chi tiết giải mã QR</div>
+                      <div className="mono" style={{ whiteSpace: 'pre-wrap' }}>
+                        {`Stage: ${currentScan.decoder_stage} | Payload: ${currentScan.payload_type}${currentScan.had_pandas_wrapper ? ' | (Đã tách wrapper Kaggle)' : ''
+                          }\nRaw: ${currentScan.raw_payload || '—'}`}
+                      </div>
+                    </div>
+                  </div>
+
+                  {currentScan.redirect_chain.length > 0 && (
+                    <div style={{ marginTop: 12 }}>
+                      <div className="kv-label">Chuỗi chuyển hướng HTTP (Redirect Chain)</div>
+                      <div className="table-scroll">
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Hop</th>
+                              <th>Method</th>
+                              <th>HTTP</th>
+                              <th>URL tại hop</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {currentScan.redirect_chain.map((h) => (
+                              <tr key={h.hop}>
+                                <td>{h.hop}</td>
+                                <td>{h.method}</td>
+                                <td>{h.status_code}</td>
+                                <td className="mono">{h.url}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 16, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                      <strong>Đánh giá kết quả này là Đúng hay Sai?</strong>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          className={`btn btn-safe btn-sm ${currentScan.my_vote === true ? 'active' : ''}`}
+                          onClick={() => handleVote(true)}
+                        >
+                          ✓ Đúng ({currentScan.votes_correct})
+                        </button>
+                        <button
+                          className={`btn btn-danger btn-sm ${currentScan.my_vote === false ? 'active' : ''}`}
+                          onClick={() => handleVote(false)}
+                        >
+                          ✕ Sai ({currentScan.votes_incorrect})
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 12 }}>
+                      <div className="kv-label">Ghi chú cá nhân cho ảnh QR này</div>
+                      {!user ? (
+                        <div className="muted">
+                          <a
+                            href="#"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setAuthMode('login');
+                              setAuthModalOpen(true);
+                            }}
+                          >
+                            Đăng nhập
+                          </a>{' '}
+                          hoặc{' '}
+                          <a
+                            href="#"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setAuthMode('register');
+                              setAuthModalOpen(true);
+                            }}
+                          >
+                            Tạo tài khoản Email
+                          </a>{' '}
+                          để lưu lịch sử ảnh QR kèm ghi chú riêng.
+                        </div>
+                      ) : (
+                        <div className="input-row">
+                          <input
+                            type="text"
+                            value={resultNote}
+                            onChange={(e) => setResultNote(e.target.value)}
+                            placeholder="Nhập ghi chú cá nhân cho QR này..."
+                          />
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleSaveNote(currentScan.scan_id, resultNote)}
+                          >
+                            Lưu note
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ marginTop: 14 }}>
+                      <div className="kv-label">Bình luận / Góp ý</div>
+                      <div className="input-row">
+                        <input
+                          type="text"
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          placeholder="Nhận xét về kết quả kiểm tra hoặc URL đích..."
+                        />
+                        <button className="btn btn-primary btn-sm" onClick={handlePostComment}>
+                          Gửi
+                        </button>
+                      </div>
+                      {currentScan.comments.length === 0 ? (
+                        <p className="muted">Chưa có bình luận nào.</p>
+                      ) : (
+                        currentScan.comments.map((c) => (
+                          <div key={c.id} className="comment-item">
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: '0.8rem' }}>
+                              <strong>
+                                {c.author_label}{' '}
+                                {c.vote_snapshot === 'correct' && (
+                                  <span className="badge badge-benign">Vote: Đúng</span>
+                                )}
+                                {c.vote_snapshot === 'incorrect' && (
+                                  <span className="badge badge-phishing">Vote: Sai</span>
+                                )}
+                              </strong>
+                              <span className="muted">
+                                {new Date(c.created_at_utc).toLocaleString('vi-VN')}
+                              </span>
+                            </div>
+                            <div style={{ marginTop: 4 }}>{c.comment_text}</div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: HISTORY */}
+      {activeTab === 'history' && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Lịch sử ảnh QR &amp; Ghi chú cá nhân</h2>
+            {user && (
+              <button className="btn btn-sm" onClick={loadHistory}>
+                Tải lại lịch sử
+              </button>
+            )}
+          </div>
+          {!user ? (
+            <div className="muted">
+              Bạn chưa đăng nhập. Vui lòng{' '}
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAuthMode('login');
+                  setAuthModalOpen(true);
+                }}
+              >
+                Đăng nhập
+              </a>{' '}
+              hoặc{' '}
+              <a
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setAuthMode('register');
+                  setAuthModalOpen(true);
+                }}
+              >
+                Tạo tài khoản Email
+              </a>{' '}
+              để lưu lịch sử ảnh QR và ghi chú cá nhân.
+            </div>
+          ) : historyItems.length === 0 ? (
+            <p className="muted">Bạn chưa có lượt quét QR nào được lưu.</p>
+          ) : (
+            <div className="history-grid">
+              {historyItems.map((item) => renderScanCard(item, true))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: COLLECTED SCANS (ADMIN ONLY) */}
+      {activeTab === 'community' && user?.is_admin && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Toàn bộ lượt quét QR đã thu thập (Chỉ Admin)</h2>
+            <button className="btn btn-sm" onClick={loadCommunity}>
+              Làm mới
+            </button>
+          </div>
+          {communityItems.length === 0 ? (
+            <p className="muted">Chưa có ảnh QR nào được kiểm tra.</p>
+          ) : (
+            <div className="history-grid">
+              {communityItems.map((item) => renderScanCard(item, false))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 4: EVALUATION DATASET & ADMIN TRANSFER (ADMIN ONLY) */}
+      {activeTab === 'eval' && user?.is_admin && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: '1.08rem' }}>
+                Kho dữ liệu QR thu thập &amp; Thống kê đánh giá (Chỉ Admin)
+              </h2>
+              <p className="muted" style={{ margin: '4px 0 0' }}>
+                Chỉ tài khoản Admin duy nhất (<strong>{adminInfo?.admin_email || evalStats?.admin_email || user.email}</strong>) được xem dữ liệu thu thập, đánh giá và tải CSV.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button className="btn btn-sm" onClick={loadEvalStats}>
+                Cập nhật số liệu
+              </button>
+              <a href="/api/evaluation/export.csv" className="btn btn-primary btn-sm">
+                Tải CSV dữ liệu đánh giá
+              </a>
+            </div>
+          </div>
+
+          {evalStats && (
+            <>
+              <div className="stat-grid">
+                <div className="stat-box">
+                  <div className="stat-lbl">Tổng ảnh QR đã thu thập</div>
+                  <div className="stat-val">{evalStats.total_collected_scans}</div>
+                </div>
+                <div className="stat-box">
+                  <div className="stat-lbl">Giải mã QR thành công</div>
+                  <div className="stat-val">{evalStats.decoded_count}</div>
+                </div>
+                <div className="stat-box">
+                  <div className="stat-lbl">Có chuyển hướng HTTP</div>
+                  <div className="stat-val">{evalStats.expanded_redirect_count}</div>
+                </div>
+                <div className="stat-box">
+                  <div className="stat-lbl">Phishing / Benign</div>
+                  <div className="stat-val">
+                    {evalStats.predicted_phishing_count} / {evalStats.predicted_benign_count}
+                  </div>
+                </div>
+                <div className="stat-box">
+                  <div className="stat-lbl">Mẫu có đồng thuận Vote</div>
+                  <div className="stat-val">{evalStats.voted_consensus_count}</div>
+                </div>
+              </div>
+
+              <div className="grid-2">
+                <AdminFeedbackChart stats={evalStats} />
+                <div className="kv-item">
+                  <div className="kv-label">Chỉ số DistilBERT trên tập Test tách tên miền</div>
+                  <div className="mono" style={{ whiteSpace: 'pre-wrap' }}>
+                    {evalStats.model_card?.test_metrics
+                      ? `Model: ${evalStats.model_card.model_name} (Train=${evalStats.model_card.train_samples}, Test=${evalStats.model_card.test_samples})\nAccuracy: ${(evalStats.model_card.test_metrics.accuracy * 100).toFixed(2)}% | Precision: ${(evalStats.model_card.test_metrics.precision * 100).toFixed(2)}% | Recall: ${(evalStats.model_card.test_metrics.recall * 100).toFixed(2)}% | F1: ${(evalStats.model_card.test_metrics.f1 * 100).toFixed(2)}% | ROC-AUC: ${evalStats.model_card.test_metrics.roc_auc.toFixed(4)}`
+                      : 'Không tải được model card.'}
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: 16 }}>
+                <div className="kv-label">Các mẫu người dùng vote &quot;Sai&quot;</div>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>URL ban đầu</th>
+                        <th>Đích đến</th>
+                        <th>Dự đoán</th>
+                        <th>Xác suất Phishing</th>
+                        <th>Vote (Đúng/Sai)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {evalStats.disagreed_samples.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="muted">
+                            Chưa có mẫu nào bị vote &quot;Sai&quot;.
+                          </td>
+                        </tr>
+                      ) : (
+                        evalStats.disagreed_samples.map((x) => (
+                          <tr key={x.scan_id}>
+                            <td className="mono">{x.initial_url || '—'}</td>
+                            <td className="mono">{x.final_url || '—'}</td>
+                            <td>{x.predicted_label}</td>
+                            <td>
+                              {x.prob_phishing !== null
+                                ? `${(x.prob_phishing * 100).toFixed(1)}%`
+                                : '—'}
+                            </td>
+                            <td>
+                              {x.votes_correct} / {x.votes_incorrect}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* Admin Transfer Box */}
+          <div style={{ marginTop: 22, paddingTop: 18, borderTop: '1px solid var(--border)' }}>
+            <h3 style={{ margin: '0 0 6px', fontSize: '1rem' }}>
+              Chuyển giao quyền Admin duy nhất
+            </h3>
+            <p className="muted" style={{ margin: '0 0 12px' }}>
+              Hệ thống chỉ cho phép <strong>duy nhất 1 tài khoản Admin</strong> tại một thời điểm (mặc định: <code>huynguyen2542004@gmail.com</code>). Sau khi chuyển giao cho email đã đăng ký khác, tài khoản hiện tại sẽ trở thành người dùng thường và không còn xem được Tab dữ liệu thu thập &amp; đánh giá.
+            </p>
+            <form onSubmit={handleTransferAdmin} className="grid-2" style={{ gap: 12 }}>
+              <div>
+                <label className="kv-label" htmlFor="transferEmail">
+                  Email nhận quyền Admin mới (phải đã đăng ký tài khoản)
+                </label>
+                <input
+                  id="transferEmail"
+                  type="email"
+                  required
+                  value={transferTargetEmail}
+                  onChange={(e) => setTransferTargetEmail(e.target.value)}
+                  placeholder="new_admin@example.com"
+                />
+              </div>
+              <div>
+                <label className="kv-label" htmlFor="transferPass">
+                  Mật khẩu Admin hiện tại để xác nhận
+                </label>
+                <div className="input-row" style={{ marginTop: 0 }}>
+                  <input
+                    id="transferPass"
+                    type="password"
+                    required
+                    value={transferPassword}
+                    onChange={(e) => setTransferPassword(e.target.value)}
+                    placeholder="••••••"
+                  />
+                  <button type="submit" className="btn btn-danger" disabled={transferring}>
+                    {transferring ? 'Đang chuyển...' : 'Chuyển quyền Admin'}
+                  </button>
+                </div>
+              </div>
+            </form>
+
+            {adminInfo && adminInfo.transfer_logs.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <div className="kv-label">Lịch sử chuyển giao quyền Admin</div>
+                <div className="table-scroll">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Từ Admin</th>
+                        <th>Sang Admin mới</th>
+                        <th>Thời điểm</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {adminInfo.transfer_logs.map((lg) => (
+                        <tr key={lg.id}>
+                          <td className="mono">{lg.from_email}</td>
+                          <td className="mono">{lg.to_email}</td>
+                          <td>{new Date(lg.transferred_at_utc).toLocaleString('vi-VN')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Auth Modal */}
+      {authModalOpen && (
+        <div className="modal-backdrop">
+          <div className="modal">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ margin: 0 }}>
+                {authMode === 'login' ? 'Đăng nhập bằng Email' : 'Tạo tài khoản mới'}
+              </h3>
+              <button className="btn btn-sm" onClick={() => setAuthModalOpen(false)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+              <button
+                className={`tab-btn ${authMode === 'login' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setAuthMode('login')}
+              >
+                Đăng nhập
+              </button>
+              <button
+                className={`tab-btn ${authMode === 'register' ? 'active' : ''}`}
+                style={{ flex: 1 }}
+                onClick={() => setAuthMode('register')}
+              >
+                Tạo tài khoản
+              </button>
+            </div>
+            <form onSubmit={handleAuthSubmit} style={{ display: 'grid', gap: 10 }}>
+              {authMode === 'register' && (
+                <div>
+                  <label className="kv-label" htmlFor="authName">
+                    Tên hiển thị (tùy chọn)
+                  </label>
+                  <input
+                    id="authName"
+                    type="text"
+                    value={authName}
+                    onChange={(e) => setAuthName(e.target.value)}
+                    placeholder="Nguyễn Văn A"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="kv-label" htmlFor="authEmail">
+                  Email
+                </label>
+                <input
+                  id="authEmail"
+                  type="email"
+                  required
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  placeholder="ban@example.com"
+                />
+              </div>
+              <div>
+                <label className="kv-label" htmlFor="authPass">
+                  Mật khẩu (tối thiểu 6 ký tự)
+                </label>
+                <input
+                  id="authPass"
+                  type="password"
+                  required
+                  minLength={6}
+                  value={authPass}
+                  onChange={(e) => setAuthPass(e.target.value)}
+                  placeholder="••••••"
+                />
+              </div>
+              {authError && <div style={{ color: 'var(--danger)', fontSize: '0.85rem' }}>{authError}</div>}
+              <button type="submit" className="btn btn-primary">
+                {authMode === 'login' ? 'Đăng nhập' : 'Đăng ký'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {toastMsg && <div className="toast">{toastMsg}</div>}
+    </div>
+  );
+}

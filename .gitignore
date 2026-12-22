@@ -1,0 +1,25 @@
+# Raw datasets & training scratch outputs (too large for GitHub)
+malicious_phish.csv/
+data/
+datasets/
+artifacts/distilbert_trainer/
+collected_data/
+backend/collected_data/
+
+# Dependencies & build artifacts
+node_modules/
+frontend/node_modules/
+backend/node_modules/
+frontend/.next/
+__pycache__/
+*.pyc
+*.pyo
+
+# Secrets & OS/Editor temp files
+.env
+*.env.local
+backend/.env
+frontend/.env
+~$*.docx
+.DS_Store
+Thumbs.db

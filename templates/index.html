@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quishing Guard — Phát hiện QR Lừa đảo với DistilBERT &amp; URL Expansion</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #121b2e;
+      --card-2: #18233a;
+      --border: #263554;
+      --text: #e6edf7;
+      --muted: #93a4c3;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.14);
+      --safe: #10b981;
+      --safe-bg: rgba(16, 185, 129, 0.14);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #162447 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 20px 18px 60px; }
+
+    /* Header */
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 14px; padding: 14px 20px; border-radius: var(--radius);
+      background: rgba(18, 27, 46, 0.9); border: 1px solid var(--border);
+      backdrop-filter: blur(10px); margin-bottom: 20px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 42px; height: 42px; border-radius: 10px;
+      background: linear-gradient(135deg, #2563eb, #06b6d4);
+      display: grid; place-items: center; font-weight: 800; font-size: 18px; color: #fff;
+    }
+    .brand h1 { margin: 0; font-size: 1.15rem; }
+    .brand p { margin: 0; font-size: 0.82rem; color: var(--muted); }
+    .auth-box { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      border: 1px solid var(--border); background: var(--card-2); color: var(--text);
+      padding: 8px 14px; border-radius: 9px; cursor: pointer; font-size: 0.9rem;
+      font-weight: 600; transition: 0.15s ease; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); background: #1e2d4a; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-safe { background: var(--safe-bg); border-color: var(--safe); color: #34d399; }
+    .btn-safe.active, .btn-safe:hover { background: var(--safe); color: #052e16; }
+    .btn-danger { background: var(--danger-bg); border-color: var(--danger); color: #fca5a5; }
+    .btn-danger.active, .btn-danger:hover { background: var(--danger); color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 0.82rem; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+    .tab-btn {
+      padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted); cursor: pointer; font-weight: 600; font-size: 0.9rem;
+    }
+    .tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    /* Cards & Grid */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 20px; margin-bottom: 18px;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1.05fr 1.35fr; gap: 18px; }
+    @media (max-width: 860px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed #37517e; border-radius: 12px; padding: 28px 18px;
+      text-align: center; cursor: pointer; background: rgba(24, 35, 58, 0.55);
+      transition: 0.2s ease;
+    }
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--accent); background: rgba(59, 130, 246, 0.12);
+    }
+    .preview-wrap { margin-top: 14px; text-align: center; }
+    .preview-wrap img {
+      max-width: 220px; max-height: 220px; border-radius: 10px;
+      border: 1px solid var(--border); background: #fff; padding: 6px;
+    }
+
+    /* Verdict & Progress */
+    .verdict {
+      padding: 16px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .verdict.phishing { background: var(--danger-bg); border-color: var(--danger); }
+    .verdict.benign { background: var(--safe-bg); border-color: var(--safe); }
+    .verdict.other { background: var(--warn-bg); border-color: var(--warn); }
+    .badge {
+      display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 700;
+    }
+    .badge-phishing { background: var(--danger); color: #fff; }
+    .badge-benign { background: var(--safe); color: #052e16; }
+    .badge-warn { background: var(--warn); color: #1f1400; }
+    .badge-muted { background: #263554; color: var(--text); }
+
+    .prob-bar-bg {
+      height: 10px; border-radius: 999px; background: #1e293b; overflow: hidden; margin: 6px 0 12px;
+    }
+    .prob-bar-fill { height: 100%; transition: width 0.35s ease; }
+
+    .kv-list { display: grid; gap: 8px; font-size: 0.9rem; }
+    .kv-item {
+      background: var(--card-2); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; word-break: break-all;
+    }
+    .kv-label { font-size: 0.76rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 3px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 0.85rem; }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 10px; text-align: left; word-break: break-word; }
+    th { color: var(--muted); font-weight: 600; background: rgba(24, 35, 58, 0.7); }
+
+    textarea, input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%; background: #0d1526; border: 1px solid var(--border); color: var(--text);
+      border-radius: 9px; padding: 9px 12px; font-family: inherit; font-size: 0.9rem;
+    }
+    textarea:focus, input:focus { outline: none; border-color: var(--accent); }
+
+    .comment-item {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px 12px; margin-top: 8px;
+    }
+    .history-grid { display: grid; gap: 14px; }
+    .history-card {
+      display: grid; grid-template-columns: 110px 1fr; gap: 14px;
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+    }
+    @media (max-width: 640px) { .history-card { grid-template-columns: 1fr; } }
+    .history-thumb {
+      width: 110px; height: 110px; object-fit: contain; background: #fff;
+      border-radius: 8px; padding: 4px; border: 1px solid var(--border);
+    }
+
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .stat-box {
+      background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 14px;
+    }
+    .stat-val { font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
+    .stat-lbl { font-size: 0.8rem; color: var(--muted); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.68); display: none;
+      place-items: center; z-index: 50; padding: 16px;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 22px;
+    }
+    .muted { color: var(--muted); font-size: 0.85rem; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; background: #1e293b; color: #fff;
+      border: 1px solid var(--accent); padding: 10px 16px; border-radius: 10px; z-index: 80;
+      display: none; font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">QR</div>
+      <div>
+        <h1>Quishing Guard — Kiểm tra mã QR Lừa đảo</h1>
+        <p id="modelSubtitle">DistilBERT + Giải mã QR đa tầng + Khôi phục đích đến HTTP (URL Expansion)</p>
+      </div>
+    </div>
+    <div class="auth-box" id="authHeader">
+      <span class="muted">Đang kiểm tra phiên đăng nhập...</span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="scanTab">1. Quét &amp; Phân tích QR</button>
+    <button class="tab-btn" data-tab="historyTab">2. Lịch sử &amp; Ghi chú của tôi</button>
+    <button class="tab-btn" data-tab="communityTab">3. Cộng đồng gần đây</button>
+    <button class="tab-btn" data-tab="evalTab">4. Dữ liệu thu thập &amp; Đánh giá</button>
+  </nav>
+
+  <!-- TAB 1: SCAN -->
+  <section id="scanTab" class="tab-panel active">
+    <div class="grid-2">
+      <div class="card">
+        <h2 style="margin-top:0; font-size:1.05rem;">Tải ảnh QR để kiểm tra</h2>
+        <div id="dropzone" class="dropzone">
+          <p style="margin:0 0 6px; font-weight:600;">Kéo thả ảnh QR vào đây hoặc bấm để chọn tệp</p>
+          <p class="muted" style="margin:0;">Hỗ trợ PNG, JPG, JPEG, WEBP, BMP (tối đa 10 MB)</p>
+          <input id="fileInput" type="file" accept=".png,.jpg,.jpeg,.webp,.bmp,image/*" class="hidden" />
+        </div>
+        <div id="previewWrap" class="preview-wrap hidden">
+          <img id="previewImg" alt="QR Preview" />
+          <p id="previewName" class="muted"></p>
+        </div>
+
+        <div id="initialNoteBox" style="margin-top:14px;" class="hidden">
+          <label class="kv-label" for="initialNoteInput">Ghi chú cá nhân (tùy chọn, lưu khi đã đăng nhập)</label>
+          <textarea id="initialNoteInput" rows="2" placeholder="Ví dụ: QR dán tại cây ATM / hóa đơn gửi qua Zalo..."></textarea>
+        </div>
+
+        <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="scanBtn" class="btn btn-primary" disabled>Kiểm tra QR &amp; Mở rộng URL</button>
+          <span id="scanSpinner" class="muted hidden">Đang giải mã QR, truy vết chuyển hướng HTTP và suy luận DistilBERT...</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin-top:0; font-size:1.05rem;">Kết quả phân tích</h2>
+        <div id="emptyResult" class="muted">
+          Tải lên một ảnh QR ở bên trái để xem: (1) kết quả giải mã &amp; chuẩn hóa URL, (2) liên kết đích thực sự sau chuỗi chuyển hướng HTTP, và (3) dự đoán lừa đảo từ mô hình nhẹ <strong>DistilBERT</strong>.
+        </div>
+
+        <div id="resultContent" class="hidden">
+          <div id="verdictBanner" class="verdict">
+            <div>
+              <div id="verdictTitle" style="font-size:1.15rem; font-weight:800;"></div>
+              <div id="verdictSub" class="muted"></div>
+            </div>
+            <span id="verdictBadge" class="badge"></span>
+          </div>
+
+          <div id="probSection">
+            <div style="display:flex; justify-content:space-between; font-size:0.85rem;">
+              <span>Xác suất lừa đảo (DistilBERT)</span>
+              <strong id="probText">0%</strong>
+            </div>
+            <div class="prob-bar-bg">
+              <div id="probFill" class="prob-bar-fill" style="width:0%;"></div>
+            </div>
+          </div>
+
+          <div class="kv-list">
+            <div class="kv-item">
+              <div class="kv-label">Đích đến thực sự của URL (Final Destination URL)</div>
+              <div id="finalUrlVal" class="mono"></div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">URL gốc giải mã từ QR &amp; Chuỗi mở rộng</div>
+              <div id="initialUrlVal" class="mono"></div>
+              <div id="expansionMeta" class="muted" style="margin-top:4px;"></div>
+            </div>
+            <div class="kv-item">
+              <div class="kv-label">Chi tiết giải mã QR &amp; Dữ liệu thô</div>
+              <div id="decodeMeta" class="mono"></div>
+            </div>
+          </div>
+
+          <div id="chainSection" style="margin-top:12px;" class="hidden">
+            <div class="kv-label">Chuỗi chuyển hướng HTTP (Redirect Chain)</div>
+            <table>
+              <thead>
+                <tr><th>Hop</th><th>Method</th><th>HTTP</th><th>URL tại hop</th></tr>
+              </thead>
+              <tbody id="chainBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Vote & Comment -->
+          <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+              <strong>Đánh giá kết quả này là Đúng hay Sai?</strong>
+              <div style="display:flex; gap:8px;">
+                <button id="voteCorrectBtn" class="btn btn-safe btn-sm">✓ Đúng (<span id="voteCorrectCount">0</span>)</button>
+                <button id="voteIncorrectBtn" class="btn btn-danger btn-sm">✕ Sai (<span id="voteIncorrectCount">0</span>)</button>
+              </div>
+            </div>
+
+            <div id="resultNoteSection" style="margin-top:12px;">
+              <div class="kv-label">Ghi chú cá nhân cho ảnh QR này</div>
+              <div id="resultNoteAuthWarn" class="muted hidden">
+                <a href="#" onclick="openAuthModal('login'); return false;">Đăng nhập</a> hoặc <a href="#" onclick="openAuthModal('register'); return false;">Tạo tài khoản bằng email</a> để lưu lịch sử ảnh QR kèm ghi chú riêng của bạn.
+              </div>
+              <div id="resultNoteEditor" class="hidden" style="display:flex; gap:8px; margin-top:4px;">
+                <input id="resultNoteInput" type="text" placeholder="Nhập ghi chú cá nhân cho QR này..." />
+                <button id="saveResultNoteBtn" class="btn btn-primary btn-sm">Lưu note</button>
+              </div>
+            </div>
+
+            <div style="margin-top:14px;">
+              <div class="kv-label">Bình luận / Góp ý (giúp cải thiện đánh giá mô hình)</div>
+              <div style="display:flex; gap:8px; margin-top:4px;">
+                <input id="commentInput" type="text" placeholder="Nhận xét về kết quả kiểm tra hoặc URL đích..." />
+                <button id="postCommentBtn" class="btn btn-primary btn-sm">Gửi</button>
+              </div>
+              <div id="commentsList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: HISTORY -->
+  <section id="historyTab" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:1.08rem;">Lịch sử ảnh QR &amp; Ghi chú cá nhân</h2>
+        <button id="refreshHistoryBtn" class="btn btn-sm">Tải lại lịch sử</button>
+      </div>
+      <div id="historyGuestMsg" class="muted">
+        Bạn chưa đăng nhập. Vui lòng <a href="#" onclick="openAuthModal('login'); return false;">Đăng nhập</a> hoặc <a href="#" onclick="openAuthModal('register'); return false;">Đăng ký bằng email</a> để lưu lịch sử ảnh QR và ghi chú cá nhân.
+      </div>
+      <div id="historyList" class="history-grid"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: COMMUNITY -->
+  <section id="communityTab" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0; font-size:1.08rem;">Các lượt kiểm tra QR gần đây</h2>
+        <button id="refreshCommunityBtn" class="btn btn-sm">Làm mới</button>
+      </div>
+      <div id="communityList" class="history-grid"></div>
+    </div>
+  </section>
+
+  <!-- TAB 4: EVALUATION DATASET -->
+  <section id="evalTab" class="tab-panel">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+        <div>
+          <h2 style="margin:0; font-size:1.08rem;">Kho dữ liệu QR thu thập &amp; Thống kê đánh giá</h2>
+          <p class="muted" style="margin:4px 0 0;">Mỗi ảnh QR tải lên kèm URL mở rộng, dự đoán DistilBERT và phiếu vote/comment đều được lưu làm dữ liệu đánh giá cho các lần sau.</p>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button id="refreshEvalBtn" class="btn btn-sm">Cập nhật số liệu</button>
+          <a href="/api/evaluation/export.csv" class="btn btn-primary btn-sm">⬇ Tải CSV dữ liệu đánh giá</a>
+        </div>
+      </div>
+
+      <div id="evalStatsGrid" class="stat-grid"></div>
+
+      <div class="grid-2">
+        <div class="kv-item">
+          <div class="kv-label">Hiệu năng từ phản hồi Vote của người dùng (User Consensus)</div>
+          <div id="feedbackMetricsBox" class="mono">Chưa có mẫu nào được vote.</div>
+        </div>
+        <div class="kv-item">
+          <div class="kv-label">Chỉ số DistilBERT trên tập Test tách tên miền (Domain-Aware Split)</div>
+          <div id="modelCardBox" class="mono">Đang tải...</div>
+        </div>
+      </div>
+
+      <div style="margin-top:16px;">
+        <div class="kv-label">Các mẫu người dùng vote "Sai" (cần ưu tiên kiểm tra / huấn luyện lại)</div>
+        <table>
+          <thead>
+            <tr><th>URL ban đầu</th><th>Đích đến</th><th>Dự đoán</th><th>Xác suất Phishing</th><th>Vote (Đúng/Sai)</th></tr>
+          </thead>
+          <tbody id="disagreedBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Auth Modal -->
+<div id="authModal" class="modal-backdrop">
+  <div class="modal">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+      <h3 id="authModalTitle" style="margin:0;">Đăng nhập bằng Email</h3>
+      <button class="btn btn-sm" onclick="closeAuthModal()">✕</button>
+    </div>
+    <div style="display:flex; gap:8px; margin-bottom:14px;">
+      <button id="switchLoginBtn" class="tab-btn active" style="flex:1;" onclick="setAuthMode('login')">Đăng nhập</button>
+      <button id="switchRegBtn" class="tab-btn" style="flex:1;" onclick="setAuthMode('register')">Tạo tài khoản</button>
+    </div>
+    <form id="authForm" style="display:grid; gap:10px;">
+      <div id="displayNameWrap" class="hidden">
+        <label class="kv-label" for="authName">Tên hiển thị (tùy chọn)</label>
+        <input id="authName" type="text" placeholder="Nguyễn Văn A" />
+      </div>
+      <div>
+        <label class="kv-label" for="authEmail">Email</label>
+        <input id="authEmail" type="email" required placeholder="ban@example.com" />
+      </div>
+      <div>
+        <label class="kv-label" for="authPass">Mật khẩu (tối thiểu 6 ký tự)</label>
+        <input id="authPass" type="password" required minlength="6" placeholder="••••••" />
+      </div>
+      <div id="authError" style="color:var(--danger); font-size:0.85rem;" class="hidden"></div>
+      <button type="submit" class="btn btn-primary" id="authSubmitBtn">Đăng nhập</button>
+    </form>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+  let currentUser = null;
+  let currentScan = null;
+  let selectedFile = null;
+  let authMode = 'login';
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.style.display = 'block';
+    setTimeout(() => { t.style.display = 'none'; }, 2800);
+  }
+
+  function escHtml(s) {
+    return String(s ?? '')
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  }
+
+  // Tabs
+  document.querySelectorAll('.tab-btn[data-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.tab-btn[data-tab]').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      btn.classList.add('active');
+      const target = btn.dataset.tab;
+      document.getElementById(target).classList.add('active');
+      if (target === 'historyTab') loadHistory();
+      if (target === 'communityTab') loadCommunity();
+      if (target === 'evalTab') loadEvalStats();
+    });
+  });
+
+  // Auth modal & state
+  function openAuthModal(mode = 'login') {
+    setAuthMode(mode);
+    document.getElementById('authModal').classList.add('open');
+  }
+  function closeAuthModal() {
+    document.getElementById('authModal').classList.remove('open');
+    document.getElementById('authError').classList.add('hidden');
+  }
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.getElementById('switchLoginBtn').classList.toggle('active', mode === 'login');
+    document.getElementById('switchRegBtn').classList.toggle('active', mode === 'register');
+    document.getElementById('displayNameWrap').classList.toggle('hidden', mode === 'login');
+    document.getElementById('authModalTitle').textContent = mode === 'login' ? 'Đăng nhập bằng Email' : 'Tạo tài khoản mới';
+    document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Đăng nhập' : 'Đăng ký';
+  }
+
+  async function refreshAuth() {
+    const res = await fetch('/api/auth/me');
+    const data = await res.json();
+    currentUser = data.authenticated ? data.user : null;
+    const hdr = document.getElementById('authHeader');
+    if (currentUser) {
+      hdr.innerHTML = `
+        <span class="badge badge-muted">👤 ${escHtml(currentUser.email)}</span>
+        <button class="btn btn-sm" onclick="logoutUser()">Đăng xuất</button>
+      `;
+    } else {
+      hdr.innerHTML = `
+        <button class="btn btn-sm" onclick="openAuthModal('login')">Đăng nhập</button>
+        <button class="btn btn-primary btn-sm" onclick="openAuthModal('register')">Tạo tài khoản Email</button>
+      `;
+    }
+    document.getElementById('initialNoteBox').classList.toggle('hidden', !currentUser);
+    syncNoteAuthUI();
+  }
+
+  function syncNoteAuthUI() {
+    const loggedIn = Boolean(currentUser);
+    document.getElementById('resultNoteAuthWarn').classList.toggle('hidden', loggedIn);
+    document.getElementById('resultNoteEditor').classList.toggle('hidden', !loggedIn);
+    if (loggedIn && currentScan) {
+      document.getElementById('resultNoteInput').value = currentScan.user_note || '';
+    }
+  }
+
+  async function logoutUser() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    await refreshAuth();
+    showToast('Đã đăng xuất.');
+  }
+
+  document.getElementById('authForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('authError');
+    errEl.classList.add('hidden');
+    const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+    const body = {
+      email: document.getElementById('authEmail').value.trim(),
+      password: document.getElementById('authPass').value,
+    };
+    if (authMode === 'register') {
+      body.display_name = document.getElementById('authName').value.trim();
+    }
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      errEl.textContent = data.detail || 'Xác thực thất bại.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    closeAuthModal();
+    await refreshAuth();
+    showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
+    if (document.getElementById('historyTab').classList.contains('active')) loadHistory();
+  });
+
+  // File Upload & Dropzone
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('dragover', (e) => { e.preventDefault(); dropzone.classList.add('dragover'); });
+  dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) setSelectedFile(e.dataTransfer.files[0]);
+  });
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) setSelectedFile(fileInput.files[0]);
+  });
+
+  function setSelectedFile(file) {
+    selectedFile = file;
+    document.getElementById('scanBtn').disabled = false;
+    document.getElementById('previewName').textContent = `${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      document.getElementById('previewImg').src = ev.target.result;
+      document.getElementById('previewWrap').classList.remove('hidden');
+    };
+    reader.readAsDataURL(file);
+  }
+
+  document.getElementById('scanBtn').addEventListener('click', async () => {
+    if (!selectedFile) return;
+    const btn = document.getElementById('scanBtn');
+    const spin = document.getElementById('scanSpinner');
+    btn.disabled = true;
+    spin.classList.remove('hidden');
+
+    try {
+      const form = new FormData();
+      form.append('file', selectedFile);
+      const note = currentUser ? document.getElementById('initialNoteInput').value.trim() : '';
+      const res = await fetch(`/api/scan?note=${encodeURIComponent(note)}`, {
+        method: 'POST',
+        body: form,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || 'Lỗi xử lý ảnh QR.');
+        return;
+      }
+      renderScanResult(data);
+      showToast('Đã hoàn tất kiểm tra và lưu vào dữ liệu đánh giá.');
+    } finally {
+      btn.disabled = false;
+      spin.classList.add('hidden');
+    }
+  });
+
+  function renderScanResult(scan) {
+    currentScan = scan;
+    document.getElementById('emptyResult').classList.add('hidden');
+    document.getElementById('resultContent').classList.remove('hidden');
+
+    const banner = document.getElementById('verdictBanner');
+    const title = document.getElementById('verdictTitle');
+    const sub = document.getElementById('verdictSub');
+    const badge = document.getElementById('verdictBadge');
+    banner.className = 'verdict';
+
+    if (scan.predicted_label === 'PHISHING') {
+      banner.classList.add('phishing');
+      title.textContent = '⚠ CẢNH BÁO: NGHI NGỜ LỪA ĐẢO (PHISHING)';
+      badge.className = 'badge badge-phishing';
+      badge.textContent = 'PHISHING';
+    } else if (scan.predicted_label === 'BENIGN') {
+      banner.classList.add('benign');
+      title.textContent = '✓ AN TOÀN (BENIGN)';
+      badge.className = 'badge badge-benign';
+      badge.textContent = 'BENIGN';
+    } else {
+      banner.classList.add('other');
+      title.textContent = scan.predicted_label === 'NON_URL' ? 'ℹ MÃ QR KHÔNG CHỨA URL' : '✕ KHÔNG THỂ GIẢI MÃ QR';
+      badge.className = 'badge badge-warn';
+      badge.textContent = scan.predicted_label;
+    }
+
+    sub.textContent = scan.predicted_label_id !== null
+      ? `Mô hình: ${scan.model_name} • Thời gian suy luận: ${scan.inference_ms.toFixed(1)} ms`
+      : (scan.expansion_error || '');
+
+    const probSection = document.getElementById('probSection');
+    if (scan.prob_phishing !== null && scan.prob_phishing !== undefined) {
+      probSection.classList.remove('hidden');
+      const pct = (scan.prob_phishing * 100).toFixed(2);
+      document.getElementById('probText').textContent = `${pct}% Phishing (${(scan.prob_benign * 100).toFixed(2)}% Benign)`;
+      const fill = document.getElementById('probFill');
+      fill.style.width = `${Math.max(2, Math.min(100, scan.prob_phishing * 100))}%`;
+      fill.style.background = scan.predicted_label === 'PHISHING' ? 'var(--danger)' : 'var(--safe)';
+    } else {
+      probSection.classList.add('hidden');
+    }
+
+    document.getElementById('finalUrlVal').textContent =
+      scan.final_url || (scan.initial_url ? `${scan.initial_url} (Không mở rộng được: ${scan.expansion_error || scan.expansion_status})` : '—');
+    document.getElementById('initialUrlVal').textContent = scan.initial_url || '—';
+
+    let metaMsg = `Trạng thái URL Expansion: ${scan.expansion_status} | Số hop chuyển hướng: ${scan.redirect_count}`;
+    if (scan.domain_changed) {
+      metaMsg += ` | ⚠ ĐỔI TÊN MIỀN ĐÍCH (${scan.initial_domain} → ${scan.final_domain})`;
+    }
+    if (scan.initial_prob_phishing !== null && scan.final_url && scan.final_url !== scan.initial_url) {
+      metaMsg += ` | Điểm Phishing URL ban đầu: ${(scan.initial_prob_phishing * 100).toFixed(1)}% → Đích đến: ${(scan.prob_phishing * 100).toFixed(1)}%`;
+    }
+    document.getElementById('expansionMeta').textContent = metaMsg;
+
+    document.getElementById('decodeMeta').textContent =
+      `Stage: ${scan.decoder_stage} | Loại payload: ${scan.payload_type}` +
+      (scan.had_pandas_wrapper ? ' | (Đã tự tách wrapper Kaggle pandas.Series)' : '') +
+      `\nRaw payload: ${scan.raw_payload || '—'}`;
+
+    const chainSec = document.getElementById('chainSection');
+    const chainBody = document.getElementById('chainBody');
+    chainBody.innerHTML = '';
+    if (scan.redirect_chain && scan.redirect_chain.length > 0) {
+      chainSec.classList.remove('hidden');
+      scan.redirect_chain.forEach(h => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${h.hop}</td><td>${escHtml(h.method)}</td><td>${h.status_code}</td><td class="mono">${escHtml(h.url)}</td>`;
+        chainBody.appendChild(tr);
+      });
+    } else {
+      chainSec.classList.add('hidden');
+    }
+
+    renderVotesAndComments(scan);
+    syncNoteAuthUI();
+  }
+
+  function renderVotesAndComments(scan) {
+    document.getElementById('voteCorrectCount').textContent = scan.votes_correct;
+    document.getElementById('voteIncorrectCount').textContent = scan.votes_incorrect;
+    document.getElementById('voteCorrectBtn').classList.toggle('active', scan.my_vote === true);
+    document.getElementById('voteIncorrectBtn').classList.toggle('active', scan.my_vote === false);
+
+    const list = document.getElementById('commentsList');
+    if (!scan.comments || scan.comments.length === 0) {
+      list.innerHTML = '<p class="muted">Chưa có bình luận nào cho kết quả này.</p>';
+      return;
+    }
+    list.innerHTML = scan.comments.map(c => {
+      const vBadge = c.vote_snapshot === 'correct'
+        ? '<span class="badge badge-benign">Vote: Đúng</span>'
+        : c.vote_snapshot === 'incorrect'
+          ? '<span class="badge badge-phishing">Vote: Sai</span>'
+          : '';
+      return `
+        <div class="comment-item">
+          <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:0.8rem;">
+            <strong>${escHtml(c.author_label)} ${vBadge}</strong>
+            <span class="muted">${new Date(c.created_at_utc).toLocaleString('vi-VN')}</span>
+          </div>
+          <div style="margin-top:4px;">${escHtml(c.comment_text)}</div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async function submitVote(isCorrect) {
+    if (!currentScan) return;
+    const res = await fetch(`/api/scans/${currentScan.scan_id}/vote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_correct: isCorrect }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      currentScan = data;
+      renderVotesAndComments(data);
+      showToast(isCorrect ? 'Đã ghi nhận phiếu: Kết quả ĐÚNG.' : 'Đã ghi nhận phiếu: Kết quả SAI.');
+    }
+  }
+  document.getElementById('voteCorrectBtn').addEventListener('click', () => submitVote(true));
+  document.getElementById('voteIncorrectBtn').addEventListener('click', () => submitVote(false));
+
+  document.getElementById('postCommentBtn').addEventListener('click', async () => {
+    if (!currentScan) return;
+    const inp = document.getElementById('commentInput');
+    const txt = inp.value.trim();
+    if (!txt) return;
+    const res = await fetch(`/api/scans/${currentScan.scan_id}/comments`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ comment_text: txt }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      inp.value = '';
+      currentScan = data;
+      renderVotesAndComments(data);
+      showToast('Đã đăng bình luận.');
+    }
+  });
+
+  document.getElementById('saveResultNoteBtn').addEventListener('click', async () => {
+    if (!currentScan) return;
+    const note = document.getElementById('resultNoteInput').value;
+    const res = await fetch(`/api/scans/${currentScan.scan_id}/note`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note }),
+    });
+    const data = await res.json();
+    if (!res.ok) { showToast(data.detail || 'Không lưu được ghi chú.'); return; }
+    currentScan = data;
+    showToast('Đã lưu ghi chú cá nhân!');
+  });
+
+  async function loadHistory() {
+    const guestMsg = document.getElementById('historyGuestMsg');
+    const list = document.getElementById('historyList');
+    if (!currentUser) {
+      guestMsg.classList.remove('hidden');
+      list.innerHTML = '';
+      return;
+    }
+    guestMsg.classList.add('hidden');
+    const res = await fetch('/api/history');
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.items.length) {
+      list.innerHTML = '<p class="muted">Bạn chưa có lượt quét QR nào được lưu.</p>';
+      return;
+    }
+    list.innerHTML = data.items.map(s => renderHistoryItem(s, true)).join('');
+  }
+  document.getElementById('refreshHistoryBtn').addEventListener('click', loadHistory);
+
+  async function loadCommunity() {
+    const res = await fetch('/api/community/recent?limit=25');
+    const data = await res.json();
+    const list = document.getElementById('communityList');
+    if (!data.items.length) {
+      list.innerHTML = '<p class="muted">Chưa có ảnh QR nào được kiểm tra.</p>';
+      return;
+    }
+    list.innerHTML = data.items.map(s => renderHistoryItem(s, false)).join('');
+  }
+  document.getElementById('refreshCommunityBtn').addEventListener('click', loadCommunity);
+
+  function renderHistoryItem(s, allowNoteEdit) {
+    const badgeCls = s.predicted_label === 'PHISHING' ? 'badge-phishing' : s.predicted_label === 'BENIGN' ? 'badge-benign' : 'badge-warn';
+    const probStr = s.prob_phishing !== null ? ` (${(s.prob_phishing * 100).toFixed(1)}% Phishing)` : '';
+    const noteBlock = allowNoteEdit ? `
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <input id="note-${s.scan_id}" type="text" value="${escHtml(s.user_note)}" placeholder="Nhập ghi chú cá nhân cho ảnh QR này..." />
+        <button class="btn btn-primary btn-sm" onclick="saveHistoryNote('${s.scan_id}')">Lưu note</button>
+      </div>
+    ` : (s.user_note ? `<div class="muted" style="margin-top:6px;">📝 Ghi chú: ${escHtml(s.user_note)}</div>` : '');
+
+    return `
+      <div class="history-card">
+        <img class="history-thumb" src="${escHtml(s.image_url)}" alt="QR" />
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <div>
+              <span class="badge ${badgeCls}">${escHtml(s.predicted_label)}${probStr}</span>
+              <span class="muted" style="margin-left:8px;">${new Date(s.created_at_utc).toLocaleString('vi-VN')}</span>
+            </div>
+            <button class="btn btn-sm" onclick="openScanInTab('${s.scan_id}')">Xem chi tiết / Vote &amp; Bình luận</button>
+          </div>
+          <div class="mono" style="margin-top:6px;"><strong>URL QR:</strong> ${escHtml(s.initial_url || s.raw_payload || '—')}</div>
+          <div class="mono" style="margin-top:3px;"><strong>Đích đến (${escHtml(s.expansion_status)}, ${s.redirect_count} hop):</strong> ${escHtml(s.final_url || '—')}</div>
+          <div class="muted" style="margin-top:4px;">Vote: Đúng ${s.votes_correct} • Sai ${s.votes_incorrect} • Bình luận: ${(s.comments || []).length}</div>
+          ${noteBlock}
+        </div>
+      </div>
+    `;
+  }
+
+  async function saveHistoryNote(scanId) {
+    const val = document.getElementById(`note-${scanId}`).value;
+    const res = await fetch(`/api/scans/${scanId}/note`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ note: val }),
+    });
+    if (res.ok) showToast('Đã cập nhật ghi chú!');
+  }
+
+  async function openScanInTab(scanId) {
+    const res = await fetch(`/api/scans/${scanId}`);
+    if (!res.ok) return;
+    const scan = await res.json();
+    renderScanResult(scan);
+    document.querySelector('.tab-btn[data-tab="scanTab"]').click();
+  }
+
+  async function loadEvalStats() {
+    const res = await fetch('/api/evaluation/stats');
+    const d = await res.json();
+    document.getElementById('evalStatsGrid').innerHTML = `
+      <div class="stat-box"><div class="stat-lbl">Tổng ảnh QR đã thu thập</div><div class="stat-val">${d.total_collected_scans}</div></div>
+      <div class="stat-box"><div class="stat-lbl">Giải mã QR thành công</div><div class="stat-val">${d.decoded_count}</div></div>
+      <div class="stat-box"><div class="stat-lbl">Có chuyển hướng HTTP</div><div class="stat-val">${d.expanded_redirect_count}</div></div>
+      <div class="stat-box"><div class="stat-lbl">Dự đoán Phishing / Benign</div><div class="stat-val">${d.predicted_phishing_count} / ${d.predicted_benign_count}</div></div>
+      <div class="stat-box"><div class="stat-lbl">Mẫu có đồng thuận Vote</div><div class="stat-val">${d.voted_consensus_count}</div></div>
+    `;
+    const fm = d.feedback_metrics;
+    document.getElementById('feedbackMetricsBox').textContent = d.voted_consensus_count > 0
+      ? `Accuracy: ${(fm.accuracy * 100).toFixed(2)}% | Precision: ${fm.precision !== null ? (fm.precision * 100).toFixed(2) + '%' : 'N/A'} | Recall: ${fm.recall !== null ? (fm.recall * 100).toFixed(2) + '%' : 'N/A'} | F1: ${fm.f1 !== null ? (fm.f1 * 100).toFixed(2) + '%' : 'N/A'}\nConfusion Matrix (theo Vote): TP=${fm.tp}, FP=${fm.fp}, TN=${fm.tn}, FN=${fm.fn}`
+      : 'Chưa có mẫu nào được vote đủ đồng thuận (Đúng vs Sai).';
+
+    const mc = d.model_card || {};
+    const tm = mc.test_metrics || {};
+    document.getElementById('modelCardBox').textContent = tm.f1 !== undefined
+      ? `Model: ${mc.model_name} (Train=${mc.train_samples}, Test=${mc.test_samples})\nAccuracy: ${(tm.accuracy * 100).toFixed(2)}% | Precision: ${(tm.precision * 100).toFixed(2)}% | Recall: ${(tm.recall * 100).toFixed(2)}% | F1: ${(tm.f1 * 100).toFixed(2)}% | ROC-AUC: ${tm.roc_auc.toFixed(4)}`
+      : JSON.stringify(mc);
+
+    const tbody = document.getElementById('disagreedBody');
+    tbody.innerHTML = d.disagreed_samples.length === 0
+      ? '<tr><td colspan="5" class="muted">Chưa có mẫu nào bị người dùng vote "Sai".</td></tr>'
+      : d.disagreed_samples.map(x => `
+          <tr>
+            <td class="mono">${escHtml(x.initial_url || '—')}</td>
+            <td class="mono">${escHtml(x.final_url || '—')}</td>
+            <td>${escHtml(x.predicted_label)}</td>
+            <td>${x.prob_phishing !== null ? (x.prob_phishing * 100).toFixed(1) + '%' : '—'}</td>
+            <td>${x.votes_correct} / ${x.votes_incorrect}</td>
+          </tr>
+        `).join('');
+  }
+  document.getElementById('refreshEvalBtn').addEventListener('click', loadEvalStats);
+
+  (async function init() {
+    await refreshAuth();
+    const h = await fetch('/api/health').then(r => r.json()).catch(() => null);
+    if (h && h.model_card && h.model_card.test_metrics) {
+      const f1 = (h.model_card.test_metrics.f1 * 100).toFixed(2);
+      document.getElementById('modelSubtitle').textContent =
+        `DistilBERT (${h.device.toUpperCase()}, Test F1=${f1}%) + Giải mã QR đa tầng + Khôi phục đích đến HTTP`;
+    }
+  })();
+</script>
+</body>
+</html>

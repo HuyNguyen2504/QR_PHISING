@@ -1244,6 +1244,12 @@ def run(args: argparse.Namespace) -> None:
     print("Model:", models_dir)
     print("Trainer checkpoints:", trainer_dir)
 
+    from training_docx_reporter import export_transformer_docx
+
+    docx_paths = export_transformer_docx(result_row)
+    for dp in docx_paths:
+        print("DOCX Report:", dp.resolve())
+
 
 def main() -> None:
     args = parse_args()

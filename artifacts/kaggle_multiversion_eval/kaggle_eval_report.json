@@ -1,0 +1,29 @@
+{
+  "started_at_utc": "2026-12-05T09:18:27.721298+00:00",
+  "completed_at_utc": "2026-12-05T09:18:54.150974+00:00",
+  "total_images": 700,
+  "multistage_decoded_count": 700,
+  "pandas_wrapper_count_in_multistage": 700,
+  "truncated_ellipsis_images_count": 399,
+  "raw_strict_http_ok_count": 0,
+  "cleaned_http_ok_count": 700,
+  "unique_cleaned_urls_total": 87,
+  "unique_non_truncated_urls": 43,
+  "unique_truncated_urls": 44,
+  "unique_urls_by_label": {
+    "malicious": 46,
+    "benign": 41
+  },
+  "known_shorteners_in_unique_urls": 1,
+  "ip_host_urls_in_unique_urls": 0,
+  "stage_breakdown_multistage": {
+    "stage1_opencv_raw": 486,
+    "stage2_opencv_clahe_otsu": 166,
+    "stage4_pyzbar_raw": 43,
+    "stage3_opencv_upscale_sharpen": 5
+  },
+  "figures": [
+    "artifacts\\kaggle_multiversion_eval\\fig_kaggle_qr_decode_by_version.png",
+    "artifacts\\kaggle_multiversion_eval\\fig_kaggle_url_expansion_outcomes.png"
+  ]
+}

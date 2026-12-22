@@ -1,0 +1,757 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { Binary, MongoClient } = require('mongodb');
+
+function buildDb({ defaultAdminEmail, dataDir }) {
+  const qrImagesDir = path.join(dataDir, 'qr_images');
+  const sqlitePath = path.join(dataDir, 'quishing_web.db');
+  const mongoUri = (process.env.MONGODB_URI || '').trim();
+  const mongoDbName = (process.env.MONGODB_DB_NAME || 'quishing_guard').trim();
+
+  let mode = 'sqlite';
+  let sqliteDb = null;
+  let mongoClient = null;
+  let mdb = null;
+
+  async function nextSeq(name) {
+    const res = await mdb.collection('counters').findOneAndUpdate(
+      { _id: name },
+      { $inc: { seq: 1 } },
+      { upsert: true, returnDocument: 'after' }
+    );
+    return Number(res.seq);
+  }
+
+  async function init() {
+    fs.mkdirSync(qrImagesDir, { recursive: true });
+    if (mongoUri) {
+      mode = 'mongodb';
+      mongoClient = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 10000 });
+      await mongoClient.connect();
+      mdb = mongoClient.db(mongoDbName);
+
+      await Promise.all([
+        mdb.collection('users').createIndex({ email: 1 }, { unique: true }),
+        mdb.collection('users').createIndex({ id: 1 }, { unique: true }),
+        mdb.collection('sessions').createIndex({ token: 1 }, { unique: true }),
+        mdb.collection('sessions').createIndex({ expires_at_utc: 1 }),
+        mdb.collection('scans').createIndex({ scan_id: 1 }, { unique: true }),
+        mdb.collection('scans').createIndex({ user_id: 1 }),
+        mdb.collection('scans').createIndex({ created_at_utc: -1 }),
+        mdb.collection('scans').createIndex({ image_filename: 1 }),
+        mdb.collection('scan_images').createIndex({ filename: 1 }, { unique: true }),
+        mdb.collection('votes').createIndex({ scan_id: 1, voter_key: 1 }, { unique: true }),
+        mdb.collection('comments').createIndex({ scan_id: 1, id: -1 }),
+        mdb.collection('admin_transfer_logs').createIndex({ id: -1 }),
+      ]);
+
+      await mdb.collection('app_settings').updateOne(
+        { _id: 'admin_email' },
+        { $setOnInsert: { value: defaultAdminEmail, updated_at_utc: new Date().toISOString() } },
+        { upsert: true }
+      );
+      return { mode, dbName: mongoDbName };
+    }
+
+    if (process.env.REQUIRE_MONGODB === 'true') {
+      throw new Error('MONGODB_URI is required when REQUIRE_MONGODB=true.');
+    }
+
+    const { DatabaseSync } = require('node:sqlite');
+    sqliteDb = new DatabaseSync(sqlitePath);
+    sqliteDb.exec('PRAGMA foreign_keys = ON;');
+    sqliteDb.exec(`
+      CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        password_salt TEXT NOT NULL,
+        created_at_utc TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        created_at_utc TEXT NOT NULL,
+        expires_at_utc TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS scans (
+        scan_id TEXT PRIMARY KEY,
+        user_id INTEGER,
+        client_token TEXT NOT NULL,
+        created_at_utc TEXT NOT NULL,
+        image_filename TEXT NOT NULL,
+        image_path TEXT NOT NULL,
+        image_sha256 TEXT NOT NULL,
+        decoded_ok INTEGER NOT NULL,
+        decoder_stage TEXT NOT NULL,
+        raw_payload TEXT,
+        payload_type TEXT NOT NULL,
+        had_pandas_wrapper INTEGER NOT NULL DEFAULT 0,
+        initial_url TEXT,
+        initial_domain TEXT,
+        expansion_status TEXT NOT NULL,
+        final_url TEXT,
+        final_domain TEXT,
+        redirect_count INTEGER NOT NULL DEFAULT 0,
+        domain_changed INTEGER NOT NULL DEFAULT 0,
+        used_get_fallback INTEGER NOT NULL DEFAULT 0,
+        redirect_chain_json TEXT NOT NULL,
+        expansion_error TEXT,
+        model_name TEXT NOT NULL,
+        predicted_label TEXT NOT NULL,
+        predicted_label_id INTEGER,
+        prob_benign REAL,
+        prob_phishing REAL,
+        initial_prob_phishing REAL,
+        inference_ms REAL NOT NULL DEFAULT 0.0,
+        user_note TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE TABLE IF NOT EXISTS votes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scan_id TEXT NOT NULL,
+        user_id INTEGER,
+        voter_key TEXT NOT NULL,
+        is_correct INTEGER NOT NULL,
+        created_at_utc TEXT NOT NULL,
+        updated_at_utc TEXT NOT NULL,
+        UNIQUE (scan_id, voter_key),
+        FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE TABLE IF NOT EXISTS comments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        scan_id TEXT NOT NULL,
+        user_id INTEGER,
+        author_label TEXT NOT NULL,
+        vote_snapshot TEXT NOT NULL DEFAULT 'none',
+        comment_text TEXT NOT NULL,
+        created_at_utc TEXT NOT NULL,
+        FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at_utc TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS admin_transfer_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        from_email TEXT NOT NULL,
+        to_email TEXT NOT NULL,
+        transferred_at_utc TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_scans_user_id ON scans(user_id);
+      CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_at_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_votes_scan_id ON votes(scan_id);
+      CREATE INDEX IF NOT EXISTS idx_comments_scan_id ON comments(scan_id);
+    `);
+    sqliteDb
+      .prepare(`INSERT OR IGNORE INTO app_settings (key, value, updated_at_utc) VALUES ('admin_email', ?, ?)`)
+      .run(defaultAdminEmail, new Date().toISOString());
+    return { mode, dbName: sqlitePath };
+  }
+
+  async function close() {
+    if (mongoClient) await mongoClient.close();
+    if (sqliteDb) sqliteDb.close();
+  }
+
+  async function getAdminEmail() {
+    if (mode === 'mongodb') {
+      const doc = await mdb.collection('app_settings').findOne({ _id: 'admin_email' });
+      return String(doc?.value || defaultAdminEmail).trim().toLowerCase();
+    }
+    const row = sqliteDb.prepare("SELECT value FROM app_settings WHERE key = 'admin_email'").get();
+    return String(row?.value || defaultAdminEmail).trim().toLowerCase();
+  }
+
+  async function transferAdminEmail({ fromEmail, toEmail, now }) {
+    if (mode === 'mongodb') {
+      await mdb.collection('app_settings').updateOne(
+        { _id: 'admin_email' },
+        { $set: { value: toEmail, updated_at_utc: now } },
+        { upsert: true }
+      );
+      const id = await nextSeq('admin_transfer_logs');
+      await mdb.collection('admin_transfer_logs').insertOne({
+        id,
+        from_email: fromEmail,
+        to_email: toEmail,
+        transferred_at_utc: now,
+      });
+      return;
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO app_settings (key, value, updated_at_utc) VALUES ('admin_email', ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at_utc = excluded.updated_at_utc`
+      )
+      .run(toEmail, now);
+    sqliteDb
+      .prepare(`INSERT INTO admin_transfer_logs (from_email, to_email, transferred_at_utc) VALUES (?, ?, ?)`)
+      .run(fromEmail, toEmail, now);
+  }
+
+  async function getTransferLogs(limit = 20) {
+    if (mode === 'mongodb') {
+      return mdb
+        .collection('admin_transfer_logs')
+        .find({}, { projection: { _id: 0 } })
+        .sort({ id: -1 })
+        .limit(limit)
+        .toArray();
+    }
+    return sqliteDb
+      .prepare('SELECT id, from_email, to_email, transferred_at_utc FROM admin_transfer_logs ORDER BY id DESC LIMIT ?')
+      .all(limit)
+      .map((r) => ({ ...r, id: Number(r.id) }));
+  }
+
+  async function countUsers() {
+    if (mode === 'mongodb') {
+      return mdb.collection('users').countDocuments();
+    }
+    return Number(sqliteDb.prepare('SELECT COUNT(*) AS cnt FROM users').get()?.cnt || 0);
+  }
+
+  async function getUserByEmail(email) {
+    if (mode === 'mongodb') {
+      return mdb.collection('users').findOne({ email }, { projection: { _id: 0 } });
+    }
+    const row = sqliteDb
+      .prepare('SELECT id, email, display_name, password_hash, password_salt, created_at_utc FROM users WHERE email = ?')
+      .get(email);
+    return row ? { ...row, id: Number(row.id) } : null;
+  }
+
+  async function getUserById(id) {
+    if (mode === 'mongodb') {
+      return mdb.collection('users').findOne({ id: Number(id) }, { projection: { _id: 0 } });
+    }
+    const row = sqliteDb
+      .prepare('SELECT id, email, display_name, password_hash, password_salt, created_at_utc FROM users WHERE id = ?')
+      .get(Number(id));
+    return row ? { ...row, id: Number(row.id) } : null;
+  }
+
+  async function createUser({ email, displayName, hashHex, saltHex, now }) {
+    if (mode === 'mongodb') {
+      const id = await nextSeq('users');
+      await mdb.collection('users').insertOne({
+        id,
+        email,
+        display_name: displayName,
+        password_hash: hashHex,
+        password_salt: saltHex,
+        created_at_utc: now,
+      });
+      return id;
+    }
+    const info = sqliteDb
+      .prepare(
+        `INSERT INTO users (email, display_name, password_hash, password_salt, created_at_utc)
+         VALUES (?, ?, ?, ?, ?)`
+      )
+      .run(email, displayName, hashHex, saltHex, now);
+    return Number(info.lastInsertRowid);
+  }
+
+  async function createSession({ token, userId, now, expires }) {
+    if (mode === 'mongodb') {
+      await mdb.collection('sessions').insertOne({
+        token,
+        user_id: Number(userId),
+        created_at_utc: now,
+        expires_at_utc: expires,
+      });
+      return;
+    }
+    sqliteDb
+      .prepare('INSERT INTO sessions (token, user_id, created_at_utc, expires_at_utc) VALUES (?, ?, ?, ?)')
+      .run(token, userId, now, expires);
+  }
+
+  async function getSessionUser(sessionToken, nowIso) {
+    if (!sessionToken) return null;
+    if (mode === 'mongodb') {
+      const sess = await mdb.collection('sessions').findOne({ token: sessionToken });
+      if (!sess) return null;
+      if (sess.expires_at_utc < nowIso) {
+        await mdb.collection('sessions').deleteOne({ token: sessionToken });
+        return null;
+      }
+      const u = await getUserById(sess.user_id);
+      if (!u) return null;
+      return { id: Number(u.id), email: u.email, display_name: u.display_name };
+    }
+    const row = sqliteDb
+      .prepare(
+        `SELECT u.id, u.email, u.display_name, s.expires_at_utc
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token = ?`
+      )
+      .get(sessionToken);
+    if (!row) return null;
+    if (row.expires_at_utc < nowIso) {
+      sqliteDb.prepare('DELETE FROM sessions WHERE token = ?').run(sessionToken);
+      return null;
+    }
+    return { id: Number(row.id), email: row.email, display_name: row.display_name };
+  }
+
+  async function deleteSession(sessionToken) {
+    if (!sessionToken) return;
+    if (mode === 'mongodb') {
+      await mdb.collection('sessions').deleteOne({ token: sessionToken });
+      return;
+    }
+    sqliteDb.prepare('DELETE FROM sessions WHERE token = ?').run(sessionToken);
+  }
+
+  async function claimAnonymousScans(userId, clientToken) {
+    if (!clientToken) return;
+    if (mode === 'mongodb') {
+      await mdb
+        .collection('scans')
+        .updateMany({ user_id: null, client_token: clientToken }, { $set: { user_id: Number(userId) } });
+      return;
+    }
+    sqliteDb
+      .prepare('UPDATE scans SET user_id = ? WHERE user_id IS NULL AND client_token = ?')
+      .run(userId, clientToken);
+  }
+
+  async function insertScan(scanDoc, imageBuffer, contentType) {
+    if (mode === 'mongodb') {
+      await mdb.collection('scans').insertOne({ ...scanDoc });
+      if (imageBuffer && Buffer.isBuffer(imageBuffer)) {
+        await mdb.collection('scan_images').updateOne(
+          { filename: scanDoc.image_filename },
+          {
+            $set: {
+              scan_id: scanDoc.scan_id,
+              filename: scanDoc.image_filename,
+              content_type: contentType || 'image/png',
+              data: new Binary(imageBuffer),
+              created_at_utc: scanDoc.created_at_utc,
+            },
+          },
+          { upsert: true }
+        );
+      }
+      return;
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO scans (
+          scan_id, user_id, client_token, created_at_utc,
+          image_filename, image_path, image_sha256,
+          decoded_ok, decoder_stage, raw_payload, payload_type, had_pandas_wrapper,
+          initial_url, initial_domain, expansion_status, final_url, final_domain,
+          redirect_count, domain_changed, used_get_fallback, redirect_chain_json,
+          expansion_error, model_name, predicted_label, predicted_label_id,
+          prob_benign, prob_phishing, initial_prob_phishing, inference_ms, user_note
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        scanDoc.scan_id,
+        scanDoc.user_id,
+        scanDoc.client_token,
+        scanDoc.created_at_utc,
+        scanDoc.image_filename,
+        scanDoc.image_path,
+        scanDoc.image_sha256,
+        scanDoc.decoded_ok ? 1 : 0,
+        scanDoc.decoder_stage,
+        scanDoc.raw_payload,
+        scanDoc.payload_type,
+        scanDoc.had_pandas_wrapper ? 1 : 0,
+        scanDoc.initial_url,
+        scanDoc.initial_domain,
+        scanDoc.expansion_status,
+        scanDoc.final_url,
+        scanDoc.final_domain,
+        Number(scanDoc.redirect_count || 0),
+        scanDoc.domain_changed ? 1 : 0,
+        scanDoc.used_get_fallback ? 1 : 0,
+        JSON.stringify(scanDoc.redirect_chain || []),
+        scanDoc.expansion_error,
+        scanDoc.model_name,
+        scanDoc.predicted_label,
+        scanDoc.predicted_label_id,
+        scanDoc.prob_benign,
+        scanDoc.prob_phishing,
+        scanDoc.initial_prob_phishing,
+        Number(scanDoc.inference_ms || 0),
+        scanDoc.user_note || ''
+      );
+  }
+
+  async function getScanById(scanId) {
+    if (mode === 'mongodb') {
+      return mdb.collection('scans').findOne({ scan_id: scanId }, { projection: { _id: 0 } });
+    }
+    return sqliteDb.prepare('SELECT * FROM scans WHERE scan_id = ?').get(scanId) || null;
+  }
+
+  async function getScanByFilename(filename) {
+    if (mode === 'mongodb') {
+      return mdb.collection('scans').findOne({ image_filename: filename }, { projection: { _id: 0 } });
+    }
+    return sqliteDb.prepare('SELECT * FROM scans WHERE image_filename = ?').get(filename) || null;
+  }
+
+  async function getStoredImage(filename) {
+    if (mode === 'mongodb') {
+      const doc = await mdb.collection('scan_images').findOne({ filename });
+      if (doc && doc.data) {
+        const buf = Buffer.isBuffer(doc.data)
+          ? doc.data
+          : Buffer.from(doc.data.buffer ? doc.data.buffer : doc.data.value(true));
+        return { buffer: buf, contentType: doc.content_type || 'image/png' };
+      }
+    }
+    const safeName = path.basename(filename);
+    const target = path.resolve(qrImagesDir, safeName);
+    if (target.startsWith(qrImagesDir) && fs.existsSync(target)) {
+      return { buffer: fs.readFileSync(target), contentType: null, filePath: target };
+    }
+    return null;
+  }
+
+  function normalizeScanFields(scanRow) {
+    const isSqlite = typeof scanRow.decoded_ok === 'number';
+    return {
+      scan_id: scanRow.scan_id,
+      user_id: scanRow.user_id !== null && scanRow.user_id !== undefined ? Number(scanRow.user_id) : null,
+      client_token: scanRow.client_token,
+      created_at_utc: scanRow.created_at_utc,
+      image_filename: scanRow.image_filename,
+      image_path: scanRow.image_path,
+      image_url: `/collected-images/${scanRow.image_filename}`,
+      image_sha256: scanRow.image_sha256,
+      decoded_ok: isSqlite ? scanRow.decoded_ok === 1 : Boolean(scanRow.decoded_ok),
+      decoder_stage: scanRow.decoder_stage,
+      raw_payload: scanRow.raw_payload,
+      payload_type: scanRow.payload_type,
+      had_pandas_wrapper: isSqlite ? scanRow.had_pandas_wrapper === 1 : Boolean(scanRow.had_pandas_wrapper),
+      initial_url: scanRow.initial_url,
+      initial_domain: scanRow.initial_domain || '',
+      expansion_status: scanRow.expansion_status,
+      final_url: scanRow.final_url,
+      final_domain: scanRow.final_domain || '',
+      redirect_count: Number(scanRow.redirect_count || 0),
+      domain_changed: isSqlite ? scanRow.domain_changed === 1 : Boolean(scanRow.domain_changed),
+      used_get_fallback: isSqlite ? scanRow.used_get_fallback === 1 : Boolean(scanRow.used_get_fallback),
+      redirect_chain: isSqlite
+        ? JSON.parse(scanRow.redirect_chain_json || '[]')
+        : Array.isArray(scanRow.redirect_chain)
+        ? scanRow.redirect_chain
+        : [],
+      expansion_error: scanRow.expansion_error,
+      model_name: scanRow.model_name,
+      predicted_label: scanRow.predicted_label,
+      predicted_label_id:
+        scanRow.predicted_label_id !== null && scanRow.predicted_label_id !== undefined
+          ? Number(scanRow.predicted_label_id)
+          : null,
+      prob_benign: scanRow.prob_benign ?? null,
+      prob_phishing: scanRow.prob_phishing ?? null,
+      initial_prob_phishing: scanRow.initial_prob_phishing ?? null,
+      inference_ms: Number(scanRow.inference_ms || 0),
+      user_note: scanRow.user_note || '',
+    };
+  }
+
+  async function hydrateScans(scanRows, voterKey = null) {
+    if (!scanRows.length) return [];
+    if (mode === 'mongodb') {
+      const scanIds = scanRows.map((r) => r.scan_id);
+      const [votesList, commentsList] = await Promise.all([
+        mdb.collection('votes').find({ scan_id: { $in: scanIds } }).toArray(),
+        mdb.collection('comments').find({ scan_id: { $in: scanIds } }).sort({ id: -1 }).toArray(),
+      ]);
+
+      const voteAgg = new Map();
+      for (const v of votesList) {
+        let entry = voteAgg.get(v.scan_id);
+        if (!entry) {
+          entry = { correct: 0, incorrect: 0, myVote: null };
+          voteAgg.set(v.scan_id, entry);
+        }
+        if (v.is_correct === 1 || v.is_correct === true) entry.correct += 1;
+        else entry.incorrect += 1;
+        if (voterKey && v.voter_key === voterKey) {
+          entry.myVote = v.is_correct === 1 || v.is_correct === true;
+        }
+      }
+
+      const commMap = new Map();
+      for (const c of commentsList) {
+        if (!commMap.has(c.scan_id)) commMap.set(c.scan_id, []);
+        commMap.get(c.scan_id).push({
+          id: Number(c.id),
+          author_label: c.author_label,
+          vote_snapshot: c.vote_snapshot,
+          comment_text: c.comment_text,
+          created_at_utc: c.created_at_utc,
+        });
+      }
+
+      return scanRows.map((r) => {
+        const base = normalizeScanFields(r);
+        delete base.client_token;
+        delete base.image_filename;
+        delete base.image_path;
+        const va = voteAgg.get(r.scan_id) || { correct: 0, incorrect: 0, myVote: null };
+        return {
+          ...base,
+          votes_correct: va.correct,
+          votes_incorrect: va.incorrect,
+          my_vote: va.myVote,
+          comments: commMap.get(r.scan_id) || [],
+        };
+      });
+    }
+
+    return scanRows.map((scanRow) => {
+      const voteStats = sqliteDb
+        .prepare(
+          `SELECT
+             COALESCE(SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END), 0) AS votes_correct,
+             COALESCE(SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END), 0) AS votes_incorrect
+           FROM votes WHERE scan_id = ?`
+        )
+        .get(scanRow.scan_id);
+
+      let myVote = null;
+      if (voterKey) {
+        const mv = sqliteDb
+          .prepare('SELECT is_correct FROM votes WHERE scan_id = ? AND voter_key = ?')
+          .get(scanRow.scan_id, voterKey);
+        if (mv) myVote = mv.is_correct === 1;
+      }
+      const comments = sqliteDb
+        .prepare(
+          `SELECT id, author_label, vote_snapshot, comment_text, created_at_utc
+           FROM comments WHERE scan_id = ? ORDER BY id DESC`
+        )
+        .all(scanRow.scan_id)
+        .map((c) => ({
+          id: Number(c.id),
+          author_label: c.author_label,
+          vote_snapshot: c.vote_snapshot,
+          comment_text: c.comment_text,
+          created_at_utc: c.created_at_utc,
+        }));
+
+      const base = normalizeScanFields(scanRow);
+      delete base.client_token;
+      delete base.image_filename;
+      delete base.image_path;
+      return {
+        ...base,
+        votes_correct: Number(voteStats.votes_correct || 0),
+        votes_incorrect: Number(voteStats.votes_incorrect || 0),
+        my_vote: myVote,
+        comments,
+      };
+    });
+  }
+
+  async function hydrateScan(scanRow, voterKey = null) {
+    const res = await hydrateScans([scanRow], voterKey);
+    return res[0];
+  }
+
+  async function upsertVote({ scanId, userId, voterKey, isCorrect, now }) {
+    if (mode === 'mongodb') {
+      const val = isCorrect ? 1 : 0;
+      const update = {
+        $set: { is_correct: val, updated_at_utc: now },
+        $setOnInsert: { scan_id: scanId, voter_key: voterKey, created_at_utc: now },
+      };
+      if (userId !== null && userId !== undefined) {
+        update.$set.user_id = Number(userId);
+      } else {
+        update.$setOnInsert.user_id = null;
+      }
+      await mdb.collection('votes').updateOne({ scan_id: scanId, voter_key: voterKey }, update, { upsert: true });
+      return;
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO votes (scan_id, user_id, voter_key, is_correct, created_at_utc, updated_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(scan_id, voter_key) DO UPDATE SET
+           is_correct = excluded.is_correct,
+           user_id = COALESCE(excluded.user_id, votes.user_id),
+           updated_at_utc = excluded.updated_at_utc`
+      )
+      .run(scanId, userId, voterKey, isCorrect ? 1 : 0, now, now);
+  }
+
+  async function getUserVote(scanId, voterKey) {
+    if (mode === 'mongodb') {
+      return mdb.collection('votes').findOne({ scan_id: scanId, voter_key: voterKey });
+    }
+    return sqliteDb.prepare('SELECT is_correct FROM votes WHERE scan_id = ? AND voter_key = ?').get(scanId, voterKey);
+  }
+
+  async function insertComment({ scanId, userId, authorLabel, voteSnapshot, commentText, now }) {
+    if (mode === 'mongodb') {
+      const id = await nextSeq('comments');
+      await mdb.collection('comments').insertOne({
+        id,
+        scan_id: scanId,
+        user_id: userId !== null && userId !== undefined ? Number(userId) : null,
+        author_label: authorLabel,
+        vote_snapshot: voteSnapshot,
+        comment_text: commentText,
+        created_at_utc: now,
+      });
+      return;
+    }
+    sqliteDb
+      .prepare(
+        `INSERT INTO comments (scan_id, user_id, author_label, vote_snapshot, comment_text, created_at_utc)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(scanId, userId, authorLabel, voteSnapshot, commentText, now);
+  }
+
+  async function updateScanOwnership(scanId, userId) {
+    if (mode === 'mongodb') {
+      await mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_id: Number(userId) } });
+      return;
+    }
+    sqliteDb.prepare('UPDATE scans SET user_id = ? WHERE scan_id = ?').run(userId, scanId);
+  }
+
+  async function updateScanNote({ scanId, note }) {
+    if (mode === 'mongodb') {
+      await mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_note: note } });
+      return getScanById(scanId);
+    }
+    sqliteDb.prepare('UPDATE scans SET user_note = ? WHERE scan_id = ?').run(note, scanId);
+    return getScanById(scanId);
+  }
+
+  async function getUserHistory(userId, limit = 100) {
+    if (mode === 'mongodb') {
+      return mdb
+        .collection('scans')
+        .find({ user_id: Number(userId) }, { projection: { _id: 0 } })
+        .sort({ created_at_utc: -1 })
+        .limit(limit)
+        .toArray();
+    }
+    return sqliteDb
+      .prepare('SELECT * FROM scans WHERE user_id = ? ORDER BY created_at_utc DESC LIMIT ?')
+      .all(userId, limit);
+  }
+
+  async function getRecentScans(limit = 20) {
+    if (mode === 'mongodb') {
+      return mdb
+        .collection('scans')
+        .find({}, { projection: { _id: 0 } })
+        .sort({ created_at_utc: -1 })
+        .limit(limit)
+        .toArray();
+    }
+    return sqliteDb.prepare('SELECT * FROM scans ORDER BY created_at_utc DESC LIMIT ?').all(limit);
+  }
+
+  async function getAllScansWithStats() {
+    if (mode === 'mongodb') {
+      const [scans, votesList, commentsList] = await Promise.all([
+        mdb.collection('scans').find({}, { projection: { _id: 0 } }).sort({ created_at_utc: -1 }).toArray(),
+        mdb.collection('votes').find({}).toArray(),
+        mdb.collection('comments').find({}, { projection: { scan_id: 1 } }).toArray(),
+      ]);
+      const voteCounts = new Map();
+      for (const v of votesList) {
+        let vc = voteCounts.get(v.scan_id);
+        if (!vc) {
+          vc = { correct: 0, incorrect: 0 };
+          voteCounts.set(v.scan_id, vc);
+        }
+        if (v.is_correct === 1 || v.is_correct === true) vc.correct += 1;
+        else vc.incorrect += 1;
+      }
+      const commCounts = new Map();
+      for (const c of commentsList) {
+        commCounts.set(c.scan_id, (commCounts.get(c.scan_id) || 0) + 1);
+      }
+      return scans.map((r) => {
+        const norm = normalizeScanFields(r);
+        const vc = voteCounts.get(r.scan_id) || { correct: 0, incorrect: 0 };
+        return {
+          ...norm,
+          votes_correct: vc.correct,
+          votes_incorrect: vc.incorrect,
+          comment_count: commCounts.get(r.scan_id) || 0,
+        };
+      });
+    }
+
+    return sqliteDb
+      .prepare(
+        `SELECT s.*,
+           COALESCE(SUM(CASE WHEN v.is_correct = 1 THEN 1 ELSE 0 END), 0) AS votes_correct,
+           COALESCE(SUM(CASE WHEN v.is_correct = 0 THEN 1 ELSE 0 END), 0) AS votes_incorrect,
+           (SELECT COUNT(*) FROM comments c WHERE c.scan_id = s.scan_id) AS comment_count
+         FROM scans s
+         LEFT JOIN votes v ON v.scan_id = s.scan_id
+         GROUP BY s.scan_id
+         ORDER BY s.created_at_utc DESC`
+      )
+      .all()
+      .map((r) => ({
+        ...normalizeScanFields(r),
+        votes_correct: Number(r.votes_correct || 0),
+        votes_incorrect: Number(r.votes_incorrect || 0),
+        comment_count: Number(r.comment_count || 0),
+      }));
+  }
+
+  return {
+    init,
+    close,
+    getMode: () => mode,
+    getAdminEmail,
+    transferAdminEmail,
+    getTransferLogs,
+    countUsers,
+    getUserByEmail,
+    getUserById,
+    createUser,
+    createSession,
+    getSessionUser,
+    deleteSession,
+    claimAnonymousScans,
+    insertScan,
+    getScanById,
+    getScanByFilename,
+    getStoredImage,
+    hydrateScan,
+    hydrateScans,
+    upsertVote,
+    getUserVote,
+    insertComment,
+    updateScanOwnership,
+    updateScanNote,
+    getUserHistory,
+    getRecentScans,
+    getAllScansWithStats,
+  };
+}
+
+module.exports = { buildDb };

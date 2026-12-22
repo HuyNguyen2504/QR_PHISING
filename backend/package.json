@@ -1,0 +1,17 @@
+{
+  "name": "quishing-guard-backend",
+  "version": "1.0.0",
+  "description": "Node.js Express backend for Quishing Guard (auth, history, notes, votes, comments, dataset collection)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "mongodb": "^7.10.1",
+    "multer": "^1.4.5-lts.2"
+  }
+}

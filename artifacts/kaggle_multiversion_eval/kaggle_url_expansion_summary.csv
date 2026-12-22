@@ -1,0 +1,8 @@
+label,expansion_status,count,mean_hops,max_hops,url_changed_count,domain_changed_count,get_fallback_count,mean_ms
+benign,direct,17,0.0,0,0,0,4,4067.1987764687988
+benign,expanded,16,1.0,1,16,1,1,5586.303012481949
+benign,network_error,8,0.0,0,0,0,0,1109.5255749823991
+malicious,direct,6,0.0,0,0,0,0,2112.3275333666243
+malicious,expanded,3,1.6666666666666667,2,3,0,0,3252.234000014141
+malicious,network_error,36,0.0,0,0,0,0,477.13350555730153
+malicious,timeout,1,0.0,0,0,0,0,4217.1862999675795

@@ -1,0 +1,54 @@
+services:
+  mongodb:
+    image: mongo:7
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongo_data:/data/db
+
+  ml-service:
+    build:
+      context: .
+      dockerfile: ml_service.Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - ML_PORT=8001
+      - QUISHING_MODEL_DIR=/app/models/distilbert_quishing
+    volumes:
+      - ./models:/app/models:ro
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+      - HOST=0.0.0.0
+      - ML_SERVICE_URL=http://ml-service:8001
+      - MONGODB_URI=mongodb://mongodb:27017
+      - MONGODB_DB_NAME=quishing_guard
+      - REQUIRE_MONGODB=true
+      - CORS_ORIGIN=http://localhost:3000,http://127.0.0.1:3000
+      - DATA_DIR=/app/collected_data
+    volumes:
+      - ./backend/collected_data:/app/collected_data
+    depends_on:
+      - mongodb
+      - ml-service
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - BACKEND_INTERNAL_URL=http://backend:4000
+    depends_on:
+      - backend
+
+volumes:
+  mongo_data:

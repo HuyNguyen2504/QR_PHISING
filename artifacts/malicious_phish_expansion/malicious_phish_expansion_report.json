@@ -1,0 +1,19 @@
+{
+  "started_at_utc": "2026-12-07T07:15:53.849877+00:00",
+  "completed_at_utc": "2026-12-07T07:17:38.563103+00:00",
+  "input_csv": "malicious_phish.csv\\malicious_phish.csv",
+  "total_rows": 651191,
+  "seed": 42,
+  "live_expansion_wall_sec": 85.04,
+  "track_a_unique_shorteners_tested": 587,
+  "track_a_expanded_count": 280,
+  "track_a_domain_changed_count": 137,
+  "track_b_general_tested": 200,
+  "track_b_expanded_count": 58,
+  "track_b_domain_changed_count": 9,
+  "track_b_direct_file_ext_count": 9,
+  "figures": [
+    "artifacts\\malicious_phish_expansion\\fig1_shorteners_expansion_outcomes.png",
+    "artifacts\\malicious_phish_expansion\\fig2_general_stratified_outcomes.png"
+  ]
+}
