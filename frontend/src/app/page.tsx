@@ -7,6 +7,44 @@ import type { AdminInfo, EvaluationStats, ScanResult, UserProfile } from '@/type
 
 type TabKey = 'scan' | 'history' | 'community' | 'eval';
 
+const SESSION_TOKEN_KEY = 'quishing_session_token';
+
+function getStoredSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage.getItem(SESSION_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setStoredSessionToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
+function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers || {});
+  const tok = getStoredSessionToken();
+  if (tok && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${tok}`);
+  }
+  return fetch(input, {
+    ...init,
+    headers,
+    credentials: 'include',
+    cache: init.cache ?? 'no-store',
+  });
+}
+
 interface BarcodeDetectorLike {
   detect: (source: ImageBitmapSource) => Promise<Array<{ rawValue?: string }>>;
 }
@@ -27,6 +65,7 @@ export default function HomePage() {
   const [authName, setAuthName] = useState('');
   const [authError, setAuthError] = useState('');
   const [googleOAuthEnabled, setGoogleOAuthEnabled] = useState(false);
+  const oauthBootHandledRef = useRef(false);
 
   // Scan state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -65,9 +104,14 @@ export default function HomePage() {
 
   const refreshAuth = useCallback(async () => {
     try {
-      const res = await fetch('/api/auth/me', { credentials: 'include' });
+      const res = await apiFetch('/api/auth/me');
       const data = await res.json();
-      setUser(data.authenticated ? data.user : null);
+      if (data.authenticated && data.user) {
+        setUser(data.user);
+      } else {
+        setUser(null);
+        setStoredSessionToken(null);
+      }
       setGoogleOAuthEnabled(Boolean(data.google_oauth_enabled));
     } finally {
       setAuthLoaded(true);
@@ -75,7 +119,7 @@ export default function HomePage() {
   }, []);
 
   const loadHistory = useCallback(async () => {
-    const res = await fetch('/api/history', { credentials: 'include' });
+    const res = await apiFetch('/api/history');
     if (!res.ok) return;
     const data = await res.json();
     const items: ScanResult[] = data.items || [];
@@ -88,7 +132,7 @@ export default function HomePage() {
   }, []);
 
   const loadCommunity = useCallback(async () => {
-    const res = await fetch('/api/community/recent?limit=25', { credentials: 'include' });
+    const res = await apiFetch('/api/community/recent?limit=25');
     if (!res.ok) return;
     const data = await res.json();
     setCommunityItems(data.items || []);
@@ -96,8 +140,8 @@ export default function HomePage() {
 
   const loadEvalStats = useCallback(async () => {
     const [evalRes, adminRes] = await Promise.all([
-      fetch('/api/evaluation/stats', { credentials: 'include' }),
-      fetch('/api/admin/info', { credentials: 'include' }),
+      apiFetch('/api/evaluation/stats'),
+      apiFetch('/api/admin/info'),
     ]);
     if (evalRes.ok) {
       setEvalStats(await evalRes.json());
@@ -110,28 +154,31 @@ export default function HomePage() {
   useEffect(() => {
     let active = true;
     async function bootAuth() {
-      if (typeof window !== 'undefined') {
+      if (typeof window !== 'undefined' && !oauthBootHandledRef.current) {
         const params = new URLSearchParams(window.location.search);
         const oauthCode = params.get('oauth_code');
         const oauthStatus = params.get('oauth');
         const oauthErr = params.get('oauth_error');
         if (oauthCode) {
+          oauthBootHandledRef.current = true;
           window.history.replaceState({}, '', window.location.pathname);
           try {
-            const exRes = await fetch('/api/auth/oauth/exchange', {
+            const exRes = await apiFetch('/api/auth/oauth/exchange', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              credentials: 'include',
               body: JSON.stringify({ code: oauthCode }),
             });
             const exData = await exRes.json();
             if (exRes.ok && exData.authenticated && exData.user) {
+              if (exData.session_token) {
+                setStoredSessionToken(String(exData.session_token));
+              }
               if (active) {
                 setUser(exData.user);
+                setGoogleOAuthEnabled(true);
                 setAuthLoaded(true);
                 showToast(`Đăng nhập bằng Gmail (${exData.user.email}) thành công!`);
               }
-              await refreshAuth();
               return;
             }
             if (active) {
@@ -147,9 +194,11 @@ export default function HomePage() {
             }
           }
         } else if (oauthStatus === 'success') {
+          oauthBootHandledRef.current = true;
           window.history.replaceState({}, '', window.location.pathname);
           showToast('Đăng nhập bằng Gmail thành công!');
         } else if (oauthErr) {
+          oauthBootHandledRef.current = true;
           window.history.replaceState({}, '', window.location.pathname);
           setAuthError(oauthErr);
           setAuthMode('login');
@@ -243,10 +292,9 @@ export default function HomePage() {
         const form = new FormData();
         form.append('file', preparedFile);
         const qNote = user ? initialNote.trim() : '';
-        const res = await fetch(`/api/scan?note=${encodeURIComponent(qNote)}`, {
+        const res = await apiFetch(`/api/scan?note=${encodeURIComponent(qNote)}`, {
           method: 'POST',
           body: form,
-          credentials: 'include',
         });
         const data = await res.json();
         if (!res.ok) {
@@ -415,10 +463,9 @@ export default function HomePage() {
 
   async function handleVote(isCorrect: boolean) {
     if (!currentScan) return;
-    const res = await fetch(`/api/scans/${currentScan.scan_id}/vote`, {
+    const res = await apiFetch(`/api/scans/${currentScan.scan_id}/vote`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ is_correct: isCorrect }),
     });
     if (res.ok) {
@@ -430,10 +477,9 @@ export default function HomePage() {
 
   async function handlePostComment() {
     if (!currentScan || !commentText.trim()) return;
-    const res = await fetch(`/api/scans/${currentScan.scan_id}/comments`, {
+    const res = await apiFetch(`/api/scans/${currentScan.scan_id}/comments`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ comment_text: commentText.trim() }),
     });
     if (res.ok) {
@@ -444,10 +490,9 @@ export default function HomePage() {
   }
 
   async function handleSaveNote(scanId: string, noteVal: string) {
-    const res = await fetch(`/api/scans/${scanId}/note`, {
+    const res = await apiFetch(`/api/scans/${scanId}/note`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify({ note: noteVal }),
     });
     const data = await res.json();
@@ -472,10 +517,9 @@ export default function HomePage() {
     };
     if (authMode === 'register') payload.display_name = authName.trim();
 
-    const res = await fetch(endpoint, {
+    const res = await apiFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       body: JSON.stringify(payload),
     });
     const data = await res.json();
@@ -483,9 +527,15 @@ export default function HomePage() {
       setAuthError(data.detail || 'Xác thực thất bại.');
       return;
     }
+    if (data.session_token) {
+      setStoredSessionToken(String(data.session_token));
+    }
+    if (data.user) {
+      setUser(data.user);
+      setAuthLoaded(true);
+    }
     setAuthModalOpen(false);
     setAuthPass('');
-    await refreshAuth();
     showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
   }
 
@@ -502,7 +552,8 @@ export default function HomePage() {
   }
 
   async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+    await apiFetch('/api/auth/logout', { method: 'POST' });
+    setStoredSessionToken(null);
     setUser(null);
     setHistoryItems([]);
     setCommunityItems([]);
@@ -517,10 +568,9 @@ export default function HomePage() {
     if (!transferTargetEmail.trim() || !transferPassword) return;
     setTransferring(true);
     try {
-      const res = await fetch('/api/admin/transfer', {
+      const res = await apiFetch('/api/admin/transfer', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
         body: JSON.stringify({
           target_email: transferTargetEmail.trim(),
           current_password: transferPassword,
@@ -544,8 +594,25 @@ export default function HomePage() {
     }
   }
 
+  async function handleExportCsv() {
+    const res = await apiFetch('/api/evaluation/export.csv');
+    if (!res.ok) {
+      showToast('Không tải được tệp CSV (kiểm tra quyền Admin).');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'collected_qr_evaluation_dataset.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
   async function openScanDetail(scanId: string) {
-    const res = await fetch(`/api/scans/${scanId}`, { credentials: 'include' });
+    const res = await apiFetch(`/api/scans/${scanId}`);
     if (!res.ok) return;
     const scan: ScanResult = await res.json();
     setCurrentScan(scan);
@@ -1267,9 +1334,9 @@ export default function HomePage() {
               <button className="btn btn-sm" onClick={loadEvalStats}>
                 Cập nhật số liệu
               </button>
-              <a href="/api/evaluation/export.csv" className="btn btn-primary btn-sm">
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleExportCsv}>
                 Tải CSV dữ liệu đánh giá
-              </a>
+              </button>
             </div>
           </div>
 

@@ -173,8 +173,17 @@ function resolveReturnOrigin(req) {
   return '';
 }
 
+function getSessionTokenFromReq(req) {
+  const authHeader = String(req.headers?.authorization || '').trim();
+  if (authHeader.toLowerCase().startsWith('bearer ')) {
+    const bearer = authHeader.slice(7).trim();
+    if (bearer) return bearer;
+  }
+  return req.cookies?.quishing_session || null;
+}
+
 function requireAdmin(req, res, next) {
-  getCurrentUser(req.cookies.quishing_session)
+  getCurrentUser(getSessionTokenFromReq(req))
     .then((user) => {
       if (!user) {
         return res.status(401).json({
@@ -282,7 +291,8 @@ app.get(
 app.get(
   '/api/auth/me',
   asyncHandler(async (req, res) => {
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     res.json({
       authenticated: Boolean(user),
       user,
@@ -294,7 +304,13 @@ app.get(
 app.get(
   '/api/auth/google',
   asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const returnOrigin = resolveReturnOrigin(req);
+    console.log('[OAuth] /api/auth/google start', {
+      configured: isGoogleOAuthConfigured(),
+      returnOrigin: returnOrigin || '(empty)',
+      hasExplicitRedirect: Boolean(GOOGLE_REDIRECT_URI),
+    });
     if (!isGoogleOAuthConfigured()) {
       return res.redirect(
         resolveFrontendRedirectPath(
@@ -348,6 +364,7 @@ app.get(
 app.get(
   '/api/auth/google/callback',
   asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const errParam = String(req.query?.error || '').trim();
     const code = String(req.query?.code || '').trim();
     const state = String(req.query?.state || '').trim();
@@ -447,10 +464,16 @@ app.get(
       const codeExpires = new Date(Date.now() + 2 * 60 * 1000).toISOString();
       await db.createOAuthCode({ code: handoffCode, userId, expiresAtUtc: codeExpires });
 
+      console.log('[OAuth] /api/auth/google/callback success', {
+        email,
+        userId,
+        returnOrigin: returnOrigin || '(empty)',
+      });
       return res.redirect(
         resolveFrontendRedirectPath(`oauth_code=${encodeURIComponent(handoffCode)}`, returnOrigin)
       );
     } catch (err) {
+      console.error('[OAuth] /api/auth/google/callback error:', err);
       return res.redirect(
         resolveFrontendRedirectPath(
           `oauth_error=${encodeURIComponent(`Lỗi kết nối Google OAuth 2.0: ${err.message}`)}`,
@@ -464,12 +487,14 @@ app.get(
 app.post(
   '/api/auth/oauth/exchange',
   asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const code = String(req.body?.code || '').trim();
     if (!code) {
       return res.status(400).json({ detail: 'Thiếu mã xác nhận OAuth.' });
     }
     const consumed = await db.consumeOAuthCode(code, utcNowIso());
     if (!consumed) {
+      console.warn('[OAuth] /api/auth/oauth/exchange invalid or expired code');
       return res.status(401).json({
         detail: 'Mã đăng nhập Google không hợp lệ hoặc đã hết hạn. Vui lòng thử lại.',
       });
@@ -490,8 +515,10 @@ app.post(
     }
 
     res.cookie('quishing_session', sessionToken, cookieOptions(14 * 86400 * 1000, req));
+    console.log('[OAuth] /api/auth/oauth/exchange ok', { email: row.email, userId });
     return res.json({
       authenticated: true,
+      session_token: sessionToken,
       user: {
         id: userId,
         email: row.email,
@@ -543,6 +570,7 @@ app.post(
     res.cookie('quishing_session', token, cookieOptions(14 * 86400 * 1000, req));
     return res.json({
       authenticated: true,
+      session_token: token,
       user: {
         id: userId,
         email,
@@ -588,6 +616,7 @@ app.post(
     res.cookie('quishing_session', token, cookieOptions(14 * 86400 * 1000, req));
     return res.json({
       authenticated: true,
+      session_token: token,
       user: {
         id: userId,
         email: row.email,
@@ -604,7 +633,7 @@ app.post(
 app.post(
   '/api/auth/logout',
   asyncHandler(async (req, res) => {
-    const tok = req.cookies.quishing_session;
+    const tok = getSessionTokenFromReq(req);
     if (tok) {
       await db.deleteSession(tok);
     }
@@ -684,7 +713,7 @@ app.post(
       });
     }
 
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     const { voterKey, clientToken } = resolveVoterKey(user, req.cookies.quishing_client);
     if (!req.cookies.quishing_client) {
       res.cookie('quishing_client', clientToken, cookieOptions(90 * 86400 * 1000));
@@ -767,7 +796,7 @@ app.get(
   asyncHandler(async (req, res) => {
     const row = await db.getScanById(req.params.scanId);
     if (!row) return res.status(404).json({ detail: 'Không tìm thấy lượt quét QR.' });
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!canAccessScan(row, user, req.cookies.quishing_client)) {
       return res.status(403).json({
         detail: 'Bạn không có quyền xem dữ liệu quét của người dùng khác. Chỉ tài khoản Admin mới có quyền này.',
@@ -785,7 +814,7 @@ app.post(
     if (!row) return res.status(404).json({ detail: 'Không tìm thấy lượt quét QR.' });
 
     const isCorrect = Boolean(req.body?.is_correct);
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!canAccessScan(row, user, req.cookies.quishing_client)) {
       return res.status(403).json({ detail: 'Bạn chỉ có thể đánh giá kết quả quét của mình.' });
     }
@@ -816,7 +845,7 @@ app.post(
     const row = await db.getScanById(req.params.scanId);
     if (!row) return res.status(404).json({ detail: 'Không tìm thấy lượt quét QR.' });
 
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!canAccessScan(row, user, req.cookies.quishing_client)) {
       return res.status(403).json({ detail: 'Bạn chỉ có thể bình luận trên lượt quét của mình.' });
     }
@@ -845,7 +874,7 @@ app.post(
 app.put(
   '/api/scans/:scanId/note',
   asyncHandler(async (req, res) => {
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!user) {
       return res.status(401).json({
         detail: 'Vui lòng đăng nhập bằng email để lưu ghi chú cho ảnh QR.',
@@ -875,7 +904,7 @@ app.put(
 app.get(
   '/api/history',
   asyncHandler(async (req, res) => {
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!user) return res.status(401).json({ detail: 'Vui lòng đăng nhập để xem lịch sử.' });
 
     if (req.cookies.quishing_client) {
@@ -1140,7 +1169,7 @@ app.get(
   asyncHandler(async (req, res) => {
     const safeName = path.basename(req.params.filename);
     const scanRow = await db.getScanByFilename(safeName);
-    const user = await getCurrentUser(req.cookies.quishing_session);
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (scanRow && !canAccessScan(scanRow, user, req.cookies.quishing_client)) {
       return res.status(403).json({ detail: 'Bạn không có quyền truy cập ảnh QR này.' });
     }
