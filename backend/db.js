@@ -7,7 +7,8 @@ const { Binary, MongoClient } = require('mongodb');
 function buildDb({ defaultAdminEmail, dataDir }) {
   const qrImagesDir = path.join(dataDir, 'qr_images');
   const sqlitePath = path.join(dataDir, 'quishing_web.db');
-  const mongoUri = (process.env.MONGODB_URI || '').trim();
+  const rawMongoUri = (process.env.MONGODB_URI || '').trim();
+  const mongoUri = rawMongoUri.replace(/^['"]+|['"]+$/g, '');
   const mongoDbName = (process.env.MONGODB_DB_NAME || 'quishing_guard').trim();
 
   let mode = 'sqlite';
@@ -28,8 +29,30 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     fs.mkdirSync(qrImagesDir, { recursive: true });
     if (mongoUri) {
       mode = 'mongodb';
-      mongoClient = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 10000 });
-      await mongoClient.connect();
+      const clientOpts = {
+        serverSelectionTimeoutMS: 15000,
+        connectTimeoutMS: 15000,
+        family: 4,
+      };
+      if (mongoUri.startsWith('mongodb+srv://')) {
+        clientOpts.tls = true;
+      }
+      if (process.env.MONGODB_TLS_ALLOW_INVALID_CERTS === 'true') {
+        clientOpts.tlsAllowInvalidCertificates = true;
+      }
+      mongoClient = new MongoClient(mongoUri, clientOpts);
+      try {
+        await mongoClient.connect();
+      } catch (err) {
+        if (String(err?.message || '').includes('alert number 80') || String(err?.message || '').includes('TLSV1_ALERT')) {
+          console.error(
+            '\n[MongoDB Atlas TLS Alert 80] Ket noi bi tu choi o buoc TLS handshake.\n' +
+              '-> Hay vao MongoDB Atlas -> Security -> Network Access -> Add IP Address -> chon "Allow Access from Anywhere" (0.0.0.0/0).\n' +
+              '-> Dong thoi kiem tra Cluster Atlas khong o trang thai Paused.\n'
+          );
+        }
+        throw err;
+      }
       mdb = mongoClient.db(mongoDbName);
 
       await Promise.all([
