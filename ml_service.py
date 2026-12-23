@@ -15,6 +15,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from pydantic import BaseModel
 
 from quishing_web_app import ALLOWED_IMAGE_EXTS, MAX_UPLOAD_BYTES, MODEL_DIR, QuishingAnalyzer
 
@@ -82,6 +83,21 @@ async def decode_qr_only(file: UploadFile = File(...)):
 async def analyze_qr(file: UploadFile = File(...)):
     assert ml_analyzer is not None
     return await _run_on_uploaded_image(file, ml_analyzer.analyze_image)
+
+
+class UrlAnalyzeRequest(BaseModel):
+    url: str
+
+
+@app.post("/analyze-url")
+async def analyze_url_endpoint(payload: UrlAnalyzeRequest):
+    assert ml_analyzer is not None
+    raw_url = payload.url.strip()
+    if not raw_url:
+        raise HTTPException(status_code=400, detail="URL cannot be empty.")
+    if len(raw_url) > 2048:
+        raise HTTPException(status_code=400, detail="URL exceeds 2048 character limit.")
+    return await run_in_threadpool(ml_analyzer.analyze_url, raw_url)
 
 
 if __name__ == "__main__":

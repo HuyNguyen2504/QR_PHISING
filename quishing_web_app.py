@@ -362,46 +362,22 @@ class QuishingAnalyzer:
             "raw_payload": d_res.raw_payload if d_res.decoded_ok else None,
         }
 
-    def analyze_image(self, image_path: Path) -> dict[str, Any]:
-        dec = self._decode_qr_payload(image_path)
-        d_res = dec["d_res"]
-        had_pandas_wrapper = dec["had_pandas_wrapper"]
-        payload_type = dec["payload_type"]
-        is_http = dec["is_http"]
-        initial_url = dec["initial_url"]
-        decode_err = dec["decode_err"]
-
-        if not d_res.decoded_ok:
-            return {
-                "decoded_ok": False,
-                "decoder_stage": d_res.decoder_stage,
-                "raw_payload": None,
-                "payload_type": "undecodable",
-                "had_pandas_wrapper": False,
-                "initial_url": None,
-                "initial_domain": "",
-                "expansion_status": "not_applicable",
-                "final_url": None,
-                "final_domain": "",
-                "redirect_count": 0,
-                "domain_changed": False,
-                "used_get_fallback": False,
-                "redirect_chain": [],
-                "expansion_error": decode_err or "Không tìm thấy mã QR hợp lệ trong ảnh.",
-                "model_name": self.model_label,
-                "predicted_label": "UNDECODABLE",
-                "predicted_label_id": None,
-                "prob_benign": None,
-                "prob_phishing": None,
-                "initial_prob_phishing": None,
-                "inference_ms": 0.0,
-            }
-
+    def _analyze_payload_parts(
+        self,
+        *,
+        decoder_stage: str,
+        raw_payload: str | None,
+        payload_type: str,
+        had_pandas_wrapper: bool,
+        is_http: bool,
+        initial_url: str | None,
+        decode_err: str | None,
+    ) -> dict[str, Any]:
         if not is_http or not initial_url:
             return {
                 "decoded_ok": True,
-                "decoder_stage": d_res.decoder_stage,
-                "raw_payload": d_res.raw_payload,
+                "decoder_stage": decoder_stage,
+                "raw_payload": raw_payload,
                 "payload_type": payload_type,
                 "had_pandas_wrapper": had_pandas_wrapper,
                 "initial_url": None,
@@ -449,8 +425,8 @@ class QuishingAnalyzer:
 
         return {
             "decoded_ok": True,
-            "decoder_stage": d_res.decoder_stage,
-            "raw_payload": d_res.raw_payload,
+            "decoder_stage": decoder_stage,
+            "raw_payload": raw_payload,
             "payload_type": payload_type,
             "had_pandas_wrapper": had_pandas_wrapper,
             "initial_url": initial_url,
@@ -471,6 +447,61 @@ class QuishingAnalyzer:
             "initial_prob_phishing": initial_prob_phish,
             "inference_ms": pred["inference_ms"],
         }
+
+    def analyze_url(self, raw_url: str) -> dict[str, Any]:
+        cleaned = str(raw_url or "").strip()
+        payload_type, is_http, initial_url, decode_err = classify_and_normalize_payload(
+            cleaned, allow_localhost=False
+        )
+        return self._analyze_payload_parts(
+            decoder_stage="direct_url_input",
+            raw_payload=cleaned,
+            payload_type=payload_type,
+            had_pandas_wrapper=False,
+            is_http=is_http,
+            initial_url=initial_url,
+            decode_err=decode_err,
+        )
+
+    def analyze_image(self, image_path: Path) -> dict[str, Any]:
+        dec = self._decode_qr_payload(image_path)
+        d_res = dec["d_res"]
+
+        if not d_res.decoded_ok:
+            return {
+                "decoded_ok": False,
+                "decoder_stage": d_res.decoder_stage,
+                "raw_payload": None,
+                "payload_type": "undecodable",
+                "had_pandas_wrapper": False,
+                "initial_url": None,
+                "initial_domain": "",
+                "expansion_status": "not_applicable",
+                "final_url": None,
+                "final_domain": "",
+                "redirect_count": 0,
+                "domain_changed": False,
+                "used_get_fallback": False,
+                "redirect_chain": [],
+                "expansion_error": dec["decode_err"] or "Không tìm thấy mã QR hợp lệ trong ảnh.",
+                "model_name": self.model_label,
+                "predicted_label": "UNDECODABLE",
+                "predicted_label_id": None,
+                "prob_benign": None,
+                "prob_phishing": None,
+                "initial_prob_phishing": None,
+                "inference_ms": 0.0,
+            }
+
+        return self._analyze_payload_parts(
+            decoder_stage=d_res.decoder_stage,
+            raw_payload=d_res.raw_payload,
+            payload_type=dec["payload_type"],
+            had_pandas_wrapper=dec["had_pandas_wrapper"],
+            is_http=dec["is_http"],
+            initial_url=dec["initial_url"],
+            decode_err=dec["decode_err"],
+        )
 
 
 analyzer: QuishingAnalyzer | None = None

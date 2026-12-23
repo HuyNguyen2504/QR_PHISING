@@ -643,7 +643,10 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       created_at_utc: scanRow.created_at_utc,
       image_filename: scanRow.image_filename,
       image_path: scanRow.image_path,
-      image_url: `/collected-images/${scanRow.image_filename}`,
+      image_url:
+        scanRow.image_path === 'url_direct' || scanRow.decoder_stage === 'direct_url_input'
+          ? ''
+          : `/collected-images/${scanRow.image_filename}`,
       image_sha256: scanRow.image_sha256,
       decoded_ok: isSqlite ? scanRow.decoded_ok === 1 : Boolean(scanRow.decoded_ok),
       decoder_stage: scanRow.decoder_stage,

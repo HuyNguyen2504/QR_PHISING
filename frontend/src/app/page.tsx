@@ -79,6 +79,9 @@ export default function HomePage() {
   const [initialNote, setInitialNote] = useState('');
   const [scanning, setScanning] = useState(false);
   const [hasScannedCurrentFile, setHasScannedCurrentFile] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+  const [scanningUrl, setScanningUrl] = useState(false);
+  const [lastScannedUrlValue, setLastScannedUrlValue] = useState('');
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
   const [cameraStatus, setCameraStatus] = useState('');
@@ -323,6 +326,34 @@ export default function HomePage() {
   async function handleScan() {
     if (!selectedFile || hasScannedCurrentFile || scanning) return;
     await submitScanFile(selectedFile);
+  }
+
+  async function handleScanUrl(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    const cleaned = urlInput.trim();
+    if (!cleaned || scanning || scanningUrl || cleaned === lastScannedUrlValue) return;
+    setScanningUrl(true);
+    try {
+      const res = await apiFetch('/api/scan-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: cleaned,
+          note: user ? initialNote.trim() : '',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.detail || 'Lỗi khi kiểm tra đường link.');
+        return;
+      }
+      setCurrentScan(data);
+      setResultNote(data.user_note || '');
+      setLastScannedUrlValue(cleaned);
+      showToast('Đã mở rộng URL và phân tích đường link thành công!');
+    } finally {
+      setScanningUrl(false);
+    }
   }
 
   const stopCamera = useCallback(() => {
@@ -634,10 +665,16 @@ export default function HomePage() {
       s.prob_phishing !== null ? ` (${(s.prob_phishing * 100).toFixed(1)}% Phishing)` : '';
     return (
       <div key={s.scan_id} className="history-card">
-        <img className="history-thumb" src={s.image_url} alt="QR" />
+        {s.image_url ? (
+          <img className="history-thumb" src={s.image_url} alt="QR" />
+        ) : (
+          <div className="history-thumb history-thumb-url" aria-label="Kiểm tra URL trực tiếp">
+            LINK
+          </div>
+        )}
         <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ minWidth: 0, flex: '1 1 200px' }}>
               <span
                 className="badge"
                 style={{ background: tier.color, color: tier.badgeTextColor }}
@@ -645,7 +682,7 @@ export default function HomePage() {
                 {tier.headline}
                 {probStr}
               </span>
-              <span className="muted" style={{ marginLeft: 8 }}>
+              <span className="muted" style={{ display: 'inline-block', marginLeft: 6, marginTop: 4 }}>
                 {new Date(s.created_at_utc).toLocaleString('vi-VN')}
               </span>
             </div>
@@ -909,7 +946,7 @@ export default function HomePage() {
             <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
               <button
                 className="btn btn-primary"
-                disabled={!selectedFile || scanning || hasScannedCurrentFile}
+                disabled={!selectedFile || scanning || scanningUrl || hasScannedCurrentFile}
                 onClick={handleScan}
               >
                 {scanning ? 'Đang xử lý...' : 'Kiểm tra QR & Mở rộng URL'}
@@ -925,6 +962,39 @@ export default function HomePage() {
                 </span>
               )}
             </div>
+
+            <form className="url-check-box" onSubmit={handleScanUrl}>
+              <label className="kv-label" htmlFor="directUrlInput">
+                Hoặc kiểm tra trực tiếp đường link giả mạo (URL)
+              </label>
+              <div className="input-row">
+                <input
+                  id="directUrlInput"
+                  type="text"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  placeholder="Dán đường link cần kiểm tra (vd: https://..., bit.ly/...)"
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                  disabled={
+                    !urlInput.trim() ||
+                    scanning ||
+                    scanningUrl ||
+                    urlInput.trim() === lastScannedUrlValue
+                  }
+                >
+                  {scanningUrl ? 'Đang kiểm tra...' : 'Kiểm tra đường link giả mạo'}
+                </button>
+              </div>
+              {!scanningUrl && lastScannedUrlValue && urlInput.trim() === lastScannedUrlValue && (
+                <p className="muted" style={{ margin: '6px 0 0' }}>
+                  Đã kiểm tra link này. Hãy nhập đường link mới để kiểm tra tiếp.
+                </p>
+              )}
+            </form>
           </div>
 
           <div className="card">
@@ -1091,10 +1161,10 @@ export default function HomePage() {
                           <tbody>
                             {currentScan.redirect_chain.map((h) => (
                               <tr key={h.hop}>
-                                <td>{h.hop}</td>
-                                <td>{h.method}</td>
-                                <td>{h.status_code}</td>
-                                <td className="mono">{h.url}</td>
+                                <td className="col-compact">{h.hop}</td>
+                                <td className="col-compact">{h.method}</td>
+                                <td className="col-compact">{h.status_code}</td>
+                                <td className="mono col-url">{h.url}</td>
                               </tr>
                             ))}
                           </tbody>
@@ -1263,10 +1333,10 @@ export default function HomePage() {
       {/* TAB 2: HISTORY */}
       {activeTab === 'history' && (
         <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
             <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Lịch sử ảnh QR &amp; Ghi chú cá nhân</h2>
             {user && (
-              <button className="btn btn-sm" onClick={loadHistory}>
+              <button className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} onClick={loadHistory}>
                 Tải lại lịch sử
               </button>
             )}
@@ -1410,15 +1480,15 @@ export default function HomePage() {
                       ) : (
                         evalStats.disagreed_samples.map((x) => (
                           <tr key={x.scan_id}>
-                            <td className="mono">{x.initial_url || '—'}</td>
-                            <td className="mono">{x.final_url || '—'}</td>
-                            <td>{x.predicted_label}</td>
-                            <td>
+                            <td className="mono col-url">{x.initial_url || '—'}</td>
+                            <td className="mono col-url">{x.final_url || '—'}</td>
+                            <td className="col-compact">{x.predicted_label}</td>
+                            <td className="col-compact">
                               {x.prob_phishing !== null
                                 ? `${(x.prob_phishing * 100).toFixed(1)}%`
                                 : '—'}
                             </td>
-                            <td>
+                            <td className="col-compact">
                               {x.votes_correct} / {x.votes_incorrect}
                             </td>
                           </tr>

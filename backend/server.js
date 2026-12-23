@@ -733,6 +733,131 @@ app.post(
   })
 );
 
+async function saveAnalyzedScan(
+  req,
+  res,
+  { scanId, savedFilename, relPath, imgSha256, imageBuffer, contentType, analysis }
+) {
+  const user = await getCurrentUser(getSessionTokenFromReq(req));
+  const { voterKey, clientToken } = resolveVoterKey(user, req.cookies.quishing_client);
+  if (!req.cookies.quishing_client) {
+    res.cookie('quishing_client', clientToken, cookieOptions(90 * 86400 * 1000, req));
+  }
+
+  const now = utcNowIso();
+  const initialNote = user ? String(req.query.note || req.body?.note || '').trim() : '';
+
+  const scanDoc = {
+    scan_id: scanId,
+    user_id: user ? user.id : null,
+    client_token: clientToken,
+    created_at_utc: now,
+    image_filename: savedFilename,
+    image_path: relPath,
+    image_sha256: imgSha256,
+    decoded_ok: Boolean(analysis.decoded_ok),
+    decoder_stage: analysis.decoder_stage || 'unknown',
+    raw_payload: analysis.raw_payload ?? null,
+    payload_type: analysis.payload_type || 'unknown',
+    had_pandas_wrapper: Boolean(analysis.had_pandas_wrapper),
+    initial_url: analysis.initial_url ?? null,
+    initial_domain: analysis.initial_domain ?? '',
+    expansion_status: analysis.expansion_status || 'unknown',
+    final_url: analysis.final_url ?? null,
+    final_domain: analysis.final_domain ?? '',
+    redirect_count: Number(analysis.redirect_count || 0),
+    domain_changed: Boolean(analysis.domain_changed),
+    used_get_fallback: Boolean(analysis.used_get_fallback),
+    redirect_chain: analysis.redirect_chain || [],
+    expansion_error: analysis.expansion_error ?? null,
+    model_name: analysis.model_name || 'DistilBERT',
+    predicted_label: analysis.predicted_label || 'UNDECODABLE',
+    predicted_label_id:
+      analysis.predicted_label_id !== null && analysis.predicted_label_id !== undefined
+        ? Number(analysis.predicted_label_id)
+        : null,
+    prob_benign:
+      analysis.prob_benign !== null && analysis.prob_benign !== undefined
+        ? Number(analysis.prob_benign)
+        : null,
+    prob_phishing:
+      analysis.prob_phishing !== null && analysis.prob_phishing !== undefined
+        ? Number(analysis.prob_phishing)
+        : null,
+    initial_prob_phishing:
+      analysis.initial_prob_phishing !== null && analysis.initial_prob_phishing !== undefined
+        ? Number(analysis.initial_prob_phishing)
+        : null,
+    inference_ms: Number(analysis.inference_ms || 0),
+    user_note: initialNote,
+  };
+
+  await db.insertScan(scanDoc, imageBuffer, contentType);
+
+  try {
+    fs.appendFileSync(
+      JSONL_PATH,
+      JSON.stringify({
+        scan_id: scanId,
+        created_at_utc: now,
+        image_path: relPath,
+        image_sha256: imgSha256,
+        ...analysis,
+      }) + '\n',
+      'utf-8'
+    );
+  } catch {
+    // Best-effort JSONL mirror
+  }
+
+  const row = await db.getScanById(scanId);
+  return res.json(await db.hydrateScan(row, voterKey));
+}
+
+app.post(
+  '/api/scan-url',
+  asyncHandler(async (req, res) => {
+    const rawUrl = String(req.body?.url || '').trim();
+    if (!rawUrl) {
+      return res.status(400).json({ detail: 'Vui lòng nhập hoặc dán đường link cần kiểm tra.' });
+    }
+    if (rawUrl.length > 2048) {
+      return res.status(400).json({ detail: 'Đường link vượt quá giới hạn 2048 ký tự.' });
+    }
+
+    let analysis;
+    try {
+      const mlRes = await fetch(`${ML_SERVICE_URL}/analyze-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: rawUrl }),
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!mlRes.ok) {
+        const errText = await mlRes.text();
+        return res.status(502).json({ detail: `ML Service lỗi (${mlRes.status}): ${errText}` });
+      }
+      analysis = await mlRes.json();
+    } catch (err) {
+      return res.status(503).json({
+        detail: `Không thể kết nối tới dịch vụ DistilBERT ML (${ML_SERVICE_URL}): ${err.message}`,
+      });
+    }
+
+    const scanId = crypto.randomUUID().replaceAll('-', '');
+    const imgSha256 = crypto.createHash('sha256').update(rawUrl).digest('hex');
+    return saveAnalyzedScan(req, res, {
+      scanId,
+      savedFilename: `${scanId}.url`,
+      relPath: 'url_direct',
+      imgSha256,
+      imageBuffer: null,
+      contentType: null,
+      analysis,
+    });
+  })
+);
+
 app.post(
   '/api/scan',
   upload.single('file'),
@@ -778,81 +903,15 @@ app.post(
       });
     }
 
-    const user = await getCurrentUser(getSessionTokenFromReq(req));
-    const { voterKey, clientToken } = resolveVoterKey(user, req.cookies.quishing_client);
-    if (!req.cookies.quishing_client) {
-      res.cookie('quishing_client', clientToken, cookieOptions(90 * 86400 * 1000));
-    }
-
-    const now = utcNowIso();
-    const relPath = path.relative(DATA_DIR, savedPath);
-    const initialNote = user ? String(req.query.note || '').trim() : '';
-
-    const scanDoc = {
-      scan_id: scanId,
-      user_id: user ? user.id : null,
-      client_token: clientToken,
-      created_at_utc: now,
-      image_filename: savedFilename,
-      image_path: relPath,
-      image_sha256: imgSha256,
-      decoded_ok: Boolean(analysis.decoded_ok),
-      decoder_stage: analysis.decoder_stage || 'unknown',
-      raw_payload: analysis.raw_payload ?? null,
-      payload_type: analysis.payload_type || 'unknown',
-      had_pandas_wrapper: Boolean(analysis.had_pandas_wrapper),
-      initial_url: analysis.initial_url ?? null,
-      initial_domain: analysis.initial_domain ?? '',
-      expansion_status: analysis.expansion_status || 'unknown',
-      final_url: analysis.final_url ?? null,
-      final_domain: analysis.final_domain ?? '',
-      redirect_count: Number(analysis.redirect_count || 0),
-      domain_changed: Boolean(analysis.domain_changed),
-      used_get_fallback: Boolean(analysis.used_get_fallback),
-      redirect_chain: analysis.redirect_chain || [],
-      expansion_error: analysis.expansion_error ?? null,
-      model_name: analysis.model_name || 'DistilBERT',
-      predicted_label: analysis.predicted_label || 'UNDECODABLE',
-      predicted_label_id:
-        analysis.predicted_label_id !== null && analysis.predicted_label_id !== undefined
-          ? Number(analysis.predicted_label_id)
-          : null,
-      prob_benign:
-        analysis.prob_benign !== null && analysis.prob_benign !== undefined
-          ? Number(analysis.prob_benign)
-          : null,
-      prob_phishing:
-        analysis.prob_phishing !== null && analysis.prob_phishing !== undefined
-          ? Number(analysis.prob_phishing)
-          : null,
-      initial_prob_phishing:
-        analysis.initial_prob_phishing !== null && analysis.initial_prob_phishing !== undefined
-          ? Number(analysis.initial_prob_phishing)
-          : null,
-      inference_ms: Number(analysis.inference_ms || 0),
-      user_note: initialNote,
-    };
-
-    await db.insertScan(scanDoc, req.file.buffer, req.file.mimetype || 'image/png');
-
-    try {
-      fs.appendFileSync(
-        JSONL_PATH,
-        JSON.stringify({
-          scan_id: scanId,
-          created_at_utc: now,
-          image_path: relPath,
-          image_sha256: imgSha256,
-          ...analysis,
-        }) + '\n',
-        'utf-8'
-      );
-    } catch {
-      // Best-effort JSONL mirror
-    }
-
-    const row = await db.getScanById(scanId);
-    return res.json(await db.hydrateScan(row, voterKey));
+    return saveAnalyzedScan(req, res, {
+      scanId,
+      savedFilename,
+      relPath: path.relative(DATA_DIR, savedPath),
+      imgSha256,
+      imageBuffer: req.file.buffer,
+      contentType: req.file.mimetype || 'image/png',
+      analysis,
+    });
   })
 );
 
