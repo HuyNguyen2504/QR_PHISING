@@ -6,6 +6,7 @@ import { RISK_SEGMENTS, getRiskTier } from '@/lib/riskTier';
 import type { AdminInfo, EvaluationStats, ScanResult, UserProfile } from '@/types/quishing';
 
 type TabKey = 'scan' | 'history' | 'community' | 'eval';
+type ScanFilter = 'all' | 'qr_image' | 'url_direct';
 
 const SESSION_TOKEN_KEY = 'quishing_session_token';
 
@@ -90,9 +91,12 @@ export default function HomePage() {
   const [commentText, setCommentText] = useState('');
 
   // Lists & stats (admin-only for community & eval)
+  const [urlHistoryItems, setUrlHistoryItems] = useState<ScanResult[]>([]);
   const [historyItems, setHistoryItems] = useState<ScanResult[]>([]);
+  const [historyFilter, setHistoryFilter] = useState<ScanFilter>('all');
   const [historyNotes, setHistoryNotes] = useState<Record<string, string>>({});
   const [communityItems, setCommunityItems] = useState<ScanResult[]>([]);
+  const [communityFilter, setCommunityFilter] = useState<ScanFilter>('all');
   const [evalStats, setEvalStats] = useState<EvaluationStats | null>(null);
   const [adminInfo, setAdminInfo] = useState<AdminInfo | null>(null);
   const [transferTargetEmail, setTransferTargetEmail] = useState('');
@@ -121,25 +125,40 @@ export default function HomePage() {
     }
   }, []);
 
-  const loadHistory = useCallback(async () => {
-    const res = await apiFetch('/api/history');
+  const loadUrlHistory = useCallback(async () => {
+    const res = await apiFetch('/api/url-history?limit=10');
     if (!res.ok) return;
     const data = await res.json();
-    const items: ScanResult[] = data.items || [];
-    setHistoryItems(items);
-    const notesMap: Record<string, string> = {};
-    items.forEach((it) => {
-      notesMap[it.scan_id] = it.user_note || '';
-    });
-    setHistoryNotes(notesMap);
+    setUrlHistoryItems(data.items || []);
   }, []);
 
-  const loadCommunity = useCallback(async () => {
-    const res = await apiFetch('/api/community/recent?limit=25');
-    if (!res.ok) return;
-    const data = await res.json();
-    setCommunityItems(data.items || []);
-  }, []);
+  const loadHistory = useCallback(
+    async (filterVal: ScanFilter = historyFilter) => {
+      const res = await apiFetch(`/api/history?type=${encodeURIComponent(filterVal)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const items: ScanResult[] = data.items || [];
+      setHistoryItems(items);
+      const notesMap: Record<string, string> = {};
+      items.forEach((it) => {
+        notesMap[it.scan_id] = it.user_note || '';
+      });
+      setHistoryNotes(notesMap);
+    },
+    [historyFilter]
+  );
+
+  const loadCommunity = useCallback(
+    async (filterVal: ScanFilter = communityFilter) => {
+      const res = await apiFetch(
+        `/api/community/recent?limit=30&type=${encodeURIComponent(filterVal)}`
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setCommunityItems(data.items || []);
+    },
+    [communityFilter]
+  );
 
   const loadEvalStats = useCallback(async () => {
     const [evalRes, adminRes] = await Promise.all([
@@ -190,6 +209,7 @@ export default function HomePage() {
                 setAuthLoaded(true);
                 showToast(`Đăng nhập bằng Gmail (${exData.user.email}) thành công!`);
               }
+              loadUrlHistory();
               return;
             }
             if (active) {
@@ -218,6 +238,7 @@ export default function HomePage() {
       }
       if (active) {
         await refreshAuth();
+        await loadUrlHistory();
       }
     }
     bootAuth();
@@ -235,7 +256,7 @@ export default function HomePage() {
     return () => {
       active = false;
     };
-  }, [refreshAuth, showToast]);
+  }, [refreshAuth, loadUrlHistory, showToast]);
 
   useEffect(() => {
     if (!user?.is_admin && (activeTab === 'community' || activeTab === 'eval')) {
@@ -350,6 +371,7 @@ export default function HomePage() {
       setCurrentScan(data);
       setResultNote(data.user_note || '');
       setLastScannedUrlValue(cleaned);
+      loadUrlHistory();
       showToast('Đã mở rộng URL và phân tích đường link thành công!');
     } finally {
       setScanningUrl(false);
@@ -575,6 +597,7 @@ export default function HomePage() {
     }
     setAuthModalOpen(false);
     setAuthPass('');
+    loadUrlHistory();
     showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
   }
 
@@ -594,12 +617,14 @@ export default function HomePage() {
     await apiFetch('/api/auth/logout', { method: 'POST' });
     setStoredSessionToken(null);
     setUser(null);
+    setUrlHistoryItems([]);
     setHistoryItems([]);
     setCommunityItems([]);
     setEvalStats(null);
     setAdminInfo(null);
     setActiveTab('scan');
     showToast('Đã đăng xuất.');
+    loadUrlHistory();
   }
 
   async function handleTransferAdmin(e: React.FormEvent) {
@@ -661,6 +686,7 @@ export default function HomePage() {
 
   function renderScanCard(s: ScanResult, allowNoteEdit: boolean) {
     const tier = getRiskTier(s.prob_phishing, s.predicted_label);
+    const isUrlScan = s.scan_type === 'url_direct' || s.decoder_stage === 'direct_url_input';
     const probStr =
       s.prob_phishing !== null ? ` (${(s.prob_phishing * 100).toFixed(1)}% Phishing)` : '';
     return (
@@ -681,6 +707,12 @@ export default function HomePage() {
               >
                 {tier.headline}
                 {probStr}
+              </span>
+              <span
+                className="badge badge-muted"
+                style={{ marginLeft: 6, marginTop: 4 }}
+              >
+                {isUrlScan ? 'Đường link URL' : 'Ảnh QR'}
               </span>
               <span className="muted" style={{ display: 'inline-block', marginLeft: 6, marginTop: 4 }}>
                 {new Date(s.created_at_utc).toLocaleString('vi-VN')}
@@ -995,6 +1027,63 @@ export default function HomePage() {
                 </p>
               )}
             </form>
+
+            {urlHistoryItems.length > 0 && (
+              <div className="url-history-panel">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div className="kv-label" style={{ marginBottom: 0 }}>
+                    Lịch sử kiểm tra đường link gần đây ({urlHistoryItems.length})
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={loadUrlHistory}
+                  >
+                    Làm mới
+                  </button>
+                </div>
+                <div className="url-history-list">
+                  {urlHistoryItems.slice(0, 6).map((item) => {
+                    const t = getRiskTier(item.prob_phishing, item.predicted_label);
+                    return (
+                      <div key={item.scan_id} className="url-history-item">
+                        <div className="url-history-meta">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span
+                              className="badge"
+                              style={{
+                                background: t.color,
+                                color: t.badgeTextColor,
+                                fontSize: '0.7rem',
+                                padding: '2px 7px',
+                              }}
+                            >
+                              {item.prob_phishing !== null
+                                ? `${(item.prob_phishing * 100).toFixed(1)}%`
+                                : item.predicted_label}
+                            </span>
+                            <span className="muted" style={{ fontSize: '0.74rem' }}>
+                              {new Date(item.created_at_utc).toLocaleString('vi-VN')}
+                            </span>
+                          </div>
+                          <div className="mono" style={{ marginTop: 3, fontSize: '0.8rem' }}>
+                            {item.initial_url || item.raw_payload || '—'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          style={{ flexShrink: 0 }}
+                          onClick={() => openScanDetail(item.scan_id)}
+                        >
+                          Xem
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="card">
@@ -1334,11 +1423,38 @@ export default function HomePage() {
       {activeTab === 'history' && (
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Lịch sử ảnh QR &amp; Ghi chú cá nhân</h2>
+            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Lịch sử quét QR &amp; Đường link</h2>
             {user && (
-              <button className="btn btn-sm" style={{ whiteSpace: 'nowrap' }} onClick={loadHistory}>
-                Tải lại lịch sử
-              </button>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="filter-pills">
+                  {(
+                    [
+                      ['all', 'Tất cả'],
+                      ['qr_image', 'Ảnh QR'],
+                      ['url_direct', 'Đường link URL'],
+                    ] as Array<[ScanFilter, string]>
+                  ).map(([val, label]) => (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`filter-pill ${historyFilter === val ? 'active' : ''}`}
+                      onClick={() => {
+                        setHistoryFilter(val);
+                        loadHistory(val);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="btn btn-sm"
+                  style={{ whiteSpace: 'nowrap' }}
+                  onClick={() => loadHistory(historyFilter)}
+                >
+                  Tải lại lịch sử
+                </button>
+              </div>
             )}
           </div>
           {!user ? (
@@ -1381,10 +1497,33 @@ export default function HomePage() {
       {activeTab === 'community' && user?.is_admin && (
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Toàn bộ lượt quét QR đã thu thập (Chỉ Admin)</h2>
-            <button className="btn btn-sm" onClick={loadCommunity}>
-              Làm mới
-            </button>
+            <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Toàn bộ lượt quét QR &amp; URL đã thu thập (Chỉ Admin)</h2>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="filter-pills">
+                {(
+                  [
+                    ['all', 'Tất cả'],
+                    ['qr_image', 'Ảnh QR'],
+                    ['url_direct', 'Đường link URL'],
+                  ] as Array<[ScanFilter, string]>
+                ).map(([val, label]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`filter-pill ${communityFilter === val ? 'active' : ''}`}
+                    onClick={() => {
+                      setCommunityFilter(val);
+                      loadCommunity(val);
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button className="btn btn-sm" onClick={() => loadCommunity(communityFilter)}>
+                Làm mới
+              </button>
+            </div>
           </div>
           {communityItems.length === 0 ? (
             <p className="muted">Chưa có ảnh QR nào được kiểm tra.</p>

@@ -1,0 +1,157 @@
+{
+  "dataset": "shashwatwork/phishing-dataset-for-machine-learning",
+  "csv_path": "datasets\\phishing_legitimate_ml\\Phishing_Legitimate_full.csv",
+  "raw_rows": 10000,
+  "dedup_rows": 9581,
+  "train_samples": 7664,
+  "test_samples": 1917,
+  "best_model": "LightGBM",
+  "feature_columns": [
+    "NumDots",
+    "SubdomainLevel",
+    "PathLevel",
+    "UrlLength",
+    "NumDash",
+    "NumDashInHostname",
+    "AtSymbol",
+    "TildeSymbol",
+    "NumUnderscore",
+    "NumPercent",
+    "NumQueryComponents",
+    "NumAmpersand",
+    "NumHash",
+    "NumNumericChars",
+    "NoHttps",
+    "RandomString",
+    "IpAddress",
+    "DomainInSubdomains",
+    "DomainInPaths",
+    "HttpsInHostname",
+    "HostnameLength",
+    "PathLength",
+    "QueryLength",
+    "DoubleSlashInPath",
+    "NumSensitiveWords",
+    "EmbeddedBrandName",
+    "PctExtHyperlinks",
+    "PctExtResourceUrls",
+    "ExtFavicon",
+    "InsecureForms",
+    "RelativeFormAction",
+    "ExtFormAction",
+    "AbnormalFormAction",
+    "PctNullSelfRedirectHyperlinks",
+    "FrequentDomainNameMismatch",
+    "FakeLinkInStatusBar",
+    "RightClickDisabled",
+    "PopUpWindow",
+    "SubmitInfoToEmail",
+    "IframeOrFrame",
+    "MissingTitle",
+    "ImagesOnlyInForm",
+    "SubdomainLevelRT",
+    "UrlLengthRT",
+    "PctExtResourceUrlsRT",
+    "AbnormalExtFormActionR",
+    "ExtMetaScriptLinkRT",
+    "PctExtNullSelfRedirectHyperlinksRT"
+  ],
+  "url_lexical_columns": [
+    "NumDots",
+    "SubdomainLevel",
+    "PathLevel",
+    "UrlLength",
+    "NumDash",
+    "NumDashInHostname",
+    "AtSymbol",
+    "TildeSymbol",
+    "NumUnderscore",
+    "NumPercent",
+    "NumQueryComponents",
+    "NumAmpersand",
+    "NumHash",
+    "NumNumericChars",
+    "NoHttps",
+    "RandomString",
+    "IpAddress",
+    "DomainInSubdomains",
+    "DomainInPaths",
+    "HttpsInHostname",
+    "HostnameLength",
+    "PathLength",
+    "QueryLength",
+    "DoubleSlashInPath",
+    "NumSensitiveWords",
+    "EmbeddedBrandName"
+  ],
+  "best_test_metrics": {
+    "model": "LightGBM",
+    "feature_set": "full_48",
+    "n_features": 48,
+    "fit_ms": 1139.9,
+    "accuracy": 0.99113197704747,
+    "precision": 0.9891304347826086,
+    "recall": 0.9923664122137404,
+    "specificity": 0.99,
+    "f1": 0.9907457811649428,
+    "roc_auc": 0.9996913849509269,
+    "pr_auc": 0.9996645355875036,
+    "tn": 990,
+    "fp": 10,
+    "fn": 7,
+    "tp": 910
+  },
+  "top_10_features": [
+    {
+      "feature": "PctExtResourceUrls",
+      "importance_raw": 1342.0,
+      "importance_norm": 0.11183333333333334
+    },
+    {
+      "feature": "PctExtHyperlinks",
+      "importance_raw": 1202.0,
+      "importance_norm": 0.10016666666666667
+    },
+    {
+      "feature": "PctNullSelfRedirectHyperlinks",
+      "importance_raw": 847.0,
+      "importance_norm": 0.07058333333333333
+    },
+    {
+      "feature": "PathLength",
+      "importance_raw": 712.0,
+      "importance_norm": 0.059333333333333335
+    },
+    {
+      "feature": "NumNumericChars",
+      "importance_raw": 670.0,
+      "importance_norm": 0.05583333333333333
+    },
+    {
+      "feature": "UrlLength",
+      "importance_raw": 663.0,
+      "importance_norm": 0.05525
+    },
+    {
+      "feature": "PathLevel",
+      "importance_raw": 568.0,
+      "importance_norm": 0.04733333333333333
+    },
+    {
+      "feature": "HostnameLength",
+      "importance_raw": 556.0,
+      "importance_norm": 0.04633333333333333
+    },
+    {
+      "feature": "NumDots",
+      "importance_raw": 529.0,
+      "importance_norm": 0.044083333333333335
+    },
+    {
+      "feature": "NumDash",
+      "importance_raw": 429.0,
+      "importance_norm": 0.03575
+    }
+  ],
+  "trained_at_utc": "2026-12-23T05:25:49.901252+00:00"
+}

@@ -245,6 +245,52 @@ textarea:focus, input:focus { outline: none; border-color: var(--accent); }
   padding-top: 14px;
   border-top: 1px solid var(--border);
 }
+
+.url-history-panel {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+.url-history-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+.url-history-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px 11px;
+  min-width: 0;
+}
+.url-history-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.filter-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.filter-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #0d1526;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.filter-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
 .stat-box { background: var(--card-2); border: 1px solid var(--border); border-radius: 11px; padding: 14px; }
 .stat-val { font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
 .stat-lbl { font-size: 0.8rem; color: var(--muted); }

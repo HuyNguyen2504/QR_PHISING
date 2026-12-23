@@ -62,8 +62,12 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         mdb.collection('sessions').createIndex({ expires_at_utc: 1 }),
         mdb.collection('scans').createIndex({ scan_id: 1 }, { unique: true }),
         mdb.collection('scans').createIndex({ user_id: 1 }),
+        mdb.collection('scans').createIndex({ scan_type: 1, created_at_utc: -1 }),
         mdb.collection('scans').createIndex({ created_at_utc: -1 }),
         mdb.collection('scans').createIndex({ image_filename: 1 }),
+        mdb.collection('url_scans').createIndex({ scan_id: 1 }, { unique: true }),
+        mdb.collection('url_scans').createIndex({ user_id: 1, created_at_utc: -1 }),
+        mdb.collection('url_scans').createIndex({ client_token: 1, created_at_utc: -1 }),
         mdb.collection('scan_images').createIndex({ filename: 1 }, { unique: true }),
         mdb.collection('votes').createIndex({ scan_id: 1, voter_key: 1 }, { unique: true }),
         mdb.collection('comments').createIndex({ scan_id: 1, id: -1 }),
@@ -137,6 +141,29 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         initial_prob_phishing REAL,
         inference_ms REAL NOT NULL DEFAULT 0.0,
         user_note TEXT NOT NULL DEFAULT '',
+        scan_type TEXT NOT NULL DEFAULT 'qr_image',
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      );
+      CREATE TABLE IF NOT EXISTS url_scans (
+        scan_id TEXT PRIMARY KEY,
+        user_id INTEGER,
+        client_token TEXT NOT NULL,
+        created_at_utc TEXT NOT NULL,
+        raw_url TEXT NOT NULL,
+        initial_url TEXT,
+        initial_domain TEXT,
+        expansion_status TEXT NOT NULL,
+        final_url TEXT,
+        final_domain TEXT,
+        redirect_count INTEGER NOT NULL DEFAULT 0,
+        domain_changed INTEGER NOT NULL DEFAULT 0,
+        predicted_label TEXT NOT NULL,
+        predicted_label_id INTEGER,
+        prob_benign REAL,
+        prob_phishing REAL,
+        inference_ms REAL NOT NULL DEFAULT 0.0,
+        user_note TEXT NOT NULL DEFAULT '',
+        FOREIGN KEY (scan_id) REFERENCES scans(scan_id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
       );
       CREATE TABLE IF NOT EXISTS votes (
@@ -190,6 +217,8 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       CREATE INDEX IF NOT EXISTS idx_scans_created ON scans(created_at_utc DESC);
       CREATE INDEX IF NOT EXISTS idx_votes_scan_id ON votes(scan_id);
       CREATE INDEX IF NOT EXISTS idx_comments_scan_id ON comments(scan_id);
+      CREATE INDEX IF NOT EXISTS idx_url_scans_user ON url_scans(user_id, created_at_utc DESC);
+      CREATE INDEX IF NOT EXISTS idx_url_scans_client ON url_scans(client_token, created_at_utc DESC);
     `);
     sqliteDb
       .prepare(`INSERT OR IGNORE INTO app_settings (key, value, updated_at_utc) VALUES ('admin_email', ?, ?)`)
@@ -205,6 +234,12 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     if (!userCols.has('avatar_url')) {
       sqliteDb.exec('ALTER TABLE users ADD COLUMN avatar_url TEXT;');
     }
+    const scanCols = new Set(sqliteDb.prepare('PRAGMA table_info(scans)').all().map((c) => c.name));
+    if (!scanCols.has('scan_type')) {
+      sqliteDb.exec("ALTER TABLE scans ADD COLUMN scan_type TEXT NOT NULL DEFAULT 'qr_image';");
+      sqliteDb.exec("UPDATE scans SET scan_type = 'url_direct' WHERE decoder_stage = 'direct_url_input';");
+    }
+    sqliteDb.exec('CREATE INDEX IF NOT EXISTS idx_scans_type ON scans(scan_type, created_at_utc DESC);');
     return { mode, dbName: sqlitePath };
   }
 
@@ -526,19 +561,59 @@ function buildDb({ defaultAdminEmail, dataDir }) {
   async function claimAnonymousScans(userId, clientToken) {
     if (!clientToken) return;
     if (mode === 'mongodb') {
-      await mdb
-        .collection('scans')
-        .updateMany({ user_id: null, client_token: clientToken }, { $set: { user_id: Number(userId) } });
+      await Promise.all([
+        mdb
+          .collection('scans')
+          .updateMany({ user_id: null, client_token: clientToken }, { $set: { user_id: Number(userId) } }),
+        mdb
+          .collection('url_scans')
+          .updateMany({ user_id: null, client_token: clientToken }, { $set: { user_id: Number(userId) } }),
+      ]);
       return;
     }
     sqliteDb
       .prepare('UPDATE scans SET user_id = ? WHERE user_id IS NULL AND client_token = ?')
       .run(userId, clientToken);
+    sqliteDb
+      .prepare('UPDATE url_scans SET user_id = ? WHERE user_id IS NULL AND client_token = ?')
+      .run(userId, clientToken);
+  }
+
+  function buildUrlScanRecord(scanDoc) {
+    return {
+      scan_id: scanDoc.scan_id,
+      user_id: scanDoc.user_id !== null && scanDoc.user_id !== undefined ? Number(scanDoc.user_id) : null,
+      client_token: scanDoc.client_token,
+      created_at_utc: scanDoc.created_at_utc,
+      raw_url: scanDoc.raw_payload || scanDoc.initial_url || '',
+      initial_url: scanDoc.initial_url,
+      initial_domain: scanDoc.initial_domain || '',
+      expansion_status: scanDoc.expansion_status,
+      final_url: scanDoc.final_url,
+      final_domain: scanDoc.final_domain || '',
+      redirect_count: Number(scanDoc.redirect_count || 0),
+      domain_changed: Boolean(scanDoc.domain_changed),
+      predicted_label: scanDoc.predicted_label,
+      predicted_label_id:
+        scanDoc.predicted_label_id !== null && scanDoc.predicted_label_id !== undefined
+          ? Number(scanDoc.predicted_label_id)
+          : null,
+      prob_benign: scanDoc.prob_benign ?? null,
+      prob_phishing: scanDoc.prob_phishing ?? null,
+      inference_ms: Number(scanDoc.inference_ms || 0),
+      user_note: scanDoc.user_note || '',
+    };
   }
 
   async function insertScan(scanDoc, imageBuffer, contentType) {
+    const scanType =
+      scanDoc.scan_type ||
+      (scanDoc.decoder_stage === 'direct_url_input' ? 'url_direct' : 'qr_image');
     if (mode === 'mongodb') {
-      await mdb.collection('scans').insertOne({ ...scanDoc });
+      await mdb.collection('scans').insertOne({ ...scanDoc, scan_type: scanType });
+      if (scanType === 'url_direct') {
+        await mdb.collection('url_scans').insertOne(buildUrlScanRecord(scanDoc));
+      }
       if (imageBuffer && Buffer.isBuffer(imageBuffer)) {
         await mdb.collection('scan_images').updateOne(
           { filename: scanDoc.image_filename },
@@ -565,8 +640,8 @@ function buildDb({ defaultAdminEmail, dataDir }) {
           initial_url, initial_domain, expansion_status, final_url, final_domain,
           redirect_count, domain_changed, used_get_fallback, redirect_chain_json,
           expansion_error, model_name, predicted_label, predicted_label_id,
-          prob_benign, prob_phishing, initial_prob_phishing, inference_ms, user_note
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          prob_benign, prob_phishing, initial_prob_phishing, inference_ms, user_note, scan_type
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         scanDoc.scan_id,
@@ -598,8 +673,41 @@ function buildDb({ defaultAdminEmail, dataDir }) {
         scanDoc.prob_phishing,
         scanDoc.initial_prob_phishing,
         Number(scanDoc.inference_ms || 0),
-        scanDoc.user_note || ''
+        scanDoc.user_note || '',
+        scanType
       );
+    if (scanType === 'url_direct') {
+      const uRec = buildUrlScanRecord(scanDoc);
+      sqliteDb
+        .prepare(
+          `INSERT INTO url_scans (
+            scan_id, user_id, client_token, created_at_utc, raw_url,
+            initial_url, initial_domain, expansion_status, final_url, final_domain,
+            redirect_count, domain_changed, predicted_label, predicted_label_id,
+            prob_benign, prob_phishing, inference_ms, user_note
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          uRec.scan_id,
+          uRec.user_id,
+          uRec.client_token,
+          uRec.created_at_utc,
+          uRec.raw_url,
+          uRec.initial_url,
+          uRec.initial_domain,
+          uRec.expansion_status,
+          uRec.final_url,
+          uRec.final_domain,
+          uRec.redirect_count,
+          uRec.domain_changed ? 1 : 0,
+          uRec.predicted_label,
+          uRec.predicted_label_id,
+          uRec.prob_benign,
+          uRec.prob_phishing,
+          uRec.inference_ms,
+          uRec.user_note
+        );
+    }
   }
 
   async function getScanById(scanId) {
@@ -678,6 +786,9 @@ function buildDb({ defaultAdminEmail, dataDir }) {
       initial_prob_phishing: scanRow.initial_prob_phishing ?? null,
       inference_ms: Number(scanRow.inference_ms || 0),
       user_note: scanRow.user_note || '',
+      scan_type:
+        scanRow.scan_type ||
+        (scanRow.decoder_stage === 'direct_url_input' ? 'url_direct' : 'qr_image'),
     };
   }
 
@@ -840,43 +951,122 @@ function buildDb({ defaultAdminEmail, dataDir }) {
 
   async function updateScanOwnership(scanId, userId) {
     if (mode === 'mongodb') {
-      await mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_id: Number(userId) } });
+      await Promise.all([
+        mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_id: Number(userId) } }),
+        mdb.collection('url_scans').updateOne({ scan_id: scanId }, { $set: { user_id: Number(userId) } }),
+      ]);
       return;
     }
     sqliteDb.prepare('UPDATE scans SET user_id = ? WHERE scan_id = ?').run(userId, scanId);
+    sqliteDb.prepare('UPDATE url_scans SET user_id = ? WHERE scan_id = ?').run(userId, scanId);
   }
 
   async function updateScanNote({ scanId, note }) {
     if (mode === 'mongodb') {
-      await mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_note: note } });
+      await Promise.all([
+        mdb.collection('scans').updateOne({ scan_id: scanId }, { $set: { user_note: note } }),
+        mdb.collection('url_scans').updateOne({ scan_id: scanId }, { $set: { user_note: note } }),
+      ]);
       return getScanById(scanId);
     }
     sqliteDb.prepare('UPDATE scans SET user_note = ? WHERE scan_id = ?').run(note, scanId);
+    sqliteDb.prepare('UPDATE url_scans SET user_note = ? WHERE scan_id = ?').run(note, scanId);
     return getScanById(scanId);
   }
 
-  async function getUserHistory(userId, limit = 100) {
+  async function getUserHistory(userId, limit = 100, scanType = 'all') {
     if (mode === 'mongodb') {
+      const query = { user_id: Number(userId) };
+      if (scanType === 'url_direct') {
+        query.$or = [{ scan_type: 'url_direct' }, { decoder_stage: 'direct_url_input' }];
+      } else if (scanType === 'qr_image') {
+        query.decoder_stage = { $ne: 'direct_url_input' };
+      }
       return mdb
         .collection('scans')
-        .find({ user_id: Number(userId) }, { projection: { _id: 0 } })
+        .find(query, { projection: { _id: 0 } })
         .sort({ created_at_utc: -1 })
         .limit(limit)
         .toArray();
+    }
+    if (scanType === 'url_direct') {
+      return sqliteDb
+        .prepare(
+          "SELECT * FROM scans WHERE user_id = ? AND (scan_type = 'url_direct' OR decoder_stage = 'direct_url_input') ORDER BY created_at_utc DESC LIMIT ?"
+        )
+        .all(userId, limit);
+    }
+    if (scanType === 'qr_image') {
+      return sqliteDb
+        .prepare(
+          "SELECT * FROM scans WHERE user_id = ? AND decoder_stage != 'direct_url_input' ORDER BY created_at_utc DESC LIMIT ?"
+        )
+        .all(userId, limit);
     }
     return sqliteDb
       .prepare('SELECT * FROM scans WHERE user_id = ? ORDER BY created_at_utc DESC LIMIT ?')
       .all(userId, limit);
   }
 
-  async function getRecentScans(limit = 20) {
+  async function getUserOrClientUrlHistory({ userId, clientToken, limit = 15 }) {
+    if (!userId && !clientToken) return [];
     if (mode === 'mongodb') {
+      const ownerFilter = userId ? { user_id: Number(userId) } : { client_token: clientToken };
       return mdb
         .collection('scans')
-        .find({}, { projection: { _id: 0 } })
+        .find(
+          {
+            ...ownerFilter,
+            $or: [{ scan_type: 'url_direct' }, { decoder_stage: 'direct_url_input' }],
+          },
+          { projection: { _id: 0 } }
+        )
         .sort({ created_at_utc: -1 })
         .limit(limit)
         .toArray();
+    }
+    if (userId) {
+      return sqliteDb
+        .prepare(
+          "SELECT * FROM scans WHERE user_id = ? AND (scan_type = 'url_direct' OR decoder_stage = 'direct_url_input') ORDER BY created_at_utc DESC LIMIT ?"
+        )
+        .all(Number(userId), limit);
+    }
+    return sqliteDb
+      .prepare(
+        "SELECT * FROM scans WHERE client_token = ? AND (scan_type = 'url_direct' OR decoder_stage = 'direct_url_input') ORDER BY created_at_utc DESC LIMIT ?"
+      )
+      .all(clientToken, limit);
+  }
+
+  async function getRecentScans(limit = 20, scanType = 'all') {
+    if (mode === 'mongodb') {
+      const query = {};
+      if (scanType === 'url_direct') {
+        query.$or = [{ scan_type: 'url_direct' }, { decoder_stage: 'direct_url_input' }];
+      } else if (scanType === 'qr_image') {
+        query.decoder_stage = { $ne: 'direct_url_input' };
+      }
+      return mdb
+        .collection('scans')
+        .find(query, { projection: { _id: 0 } })
+        .sort({ created_at_utc: -1 })
+        .limit(limit)
+        .toArray();
+    }
+    if (scanType === 'url_direct') {
+      return sqliteDb
+        .prepare(
+          "SELECT * FROM scans WHERE (scan_type = 'url_direct' OR decoder_stage = 'direct_url_input') ORDER BY created_at_utc DESC LIMIT ?"
+        )
+        .all(limit);
+    }
+    if (scanType === 'qr_image') {
+      return sqliteDb
+        .prepare(
+          "SELECT * FROM scans WHERE decoder_stage != 'direct_url_input' ORDER BY created_at_utc DESC LIMIT ?"
+        )
+        .all(limit);
     }
     return sqliteDb.prepare('SELECT * FROM scans ORDER BY created_at_utc DESC LIMIT ?').all(limit);
   }
@@ -966,6 +1156,7 @@ function buildDb({ defaultAdminEmail, dataDir }) {
     updateScanOwnership,
     updateScanNote,
     getUserHistory,
+    getUserOrClientUrlHistory,
     getRecentScans,
     getAllScansWithStats,
   };

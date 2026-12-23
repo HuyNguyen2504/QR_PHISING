@@ -736,7 +736,7 @@ app.post(
 async function saveAnalyzedScan(
   req,
   res,
-  { scanId, savedFilename, relPath, imgSha256, imageBuffer, contentType, analysis }
+  { scanId, savedFilename, relPath, imgSha256, imageBuffer, contentType, analysis, scanType = 'qr_image' }
 ) {
   const user = await getCurrentUser(getSessionTokenFromReq(req));
   const { voterKey, clientToken } = resolveVoterKey(user, req.cookies.quishing_client);
@@ -752,6 +752,7 @@ async function saveAnalyzedScan(
     user_id: user ? user.id : null,
     client_token: clientToken,
     created_at_utc: now,
+    scan_type: scanType,
     image_filename: savedFilename,
     image_path: relPath,
     image_sha256: imgSha256,
@@ -854,6 +855,7 @@ app.post(
       imageBuffer: null,
       contentType: null,
       analysis,
+      scanType: 'url_direct',
     });
   })
 );
@@ -911,6 +913,7 @@ app.post(
       imageBuffer: req.file.buffer,
       contentType: req.file.mimetype || 'image/png',
       analysis,
+      scanType: 'qr_image',
     });
   })
 );
@@ -1028,14 +1031,37 @@ app.put(
 app.get(
   '/api/history',
   asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const user = await getCurrentUser(getSessionTokenFromReq(req));
     if (!user) return res.status(401).json({ detail: 'Vui lòng đăng nhập để xem lịch sử.' });
 
     if (req.cookies.quishing_client) {
       await db.claimAnonymousScans(user.id, req.cookies.quishing_client);
     }
-    const rows = await db.getUserHistory(user.id, 100);
+    const rawType = String(req.query.type || 'all');
+    const scanType = rawType === 'qr_image' || rawType === 'url_direct' ? rawType : 'all';
+    const rows = await db.getUserHistory(user.id, 100, scanType);
     const voterKey = `user:${user.id}`;
+    return res.json({ items: await db.hydrateScans(rows, voterKey) });
+  })
+);
+
+app.get(
+  '/api/url-history',
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const user = await getCurrentUser(getSessionTokenFromReq(req));
+    if (user && req.cookies.quishing_client) {
+      await db.claimAnonymousScans(user.id, req.cookies.quishing_client);
+    }
+    const limit = Math.min(30, Math.max(1, Number(req.query.limit || 10)));
+    const clientTok = req.cookies.quishing_client || null;
+    const rows = await db.getUserOrClientUrlHistory({
+      userId: user ? user.id : null,
+      clientToken: clientTok,
+      limit,
+    });
+    const { voterKey } = resolveVoterKey(user, clientTok);
     return res.json({ items: await db.hydrateScans(rows, voterKey) });
   })
 );
@@ -1044,10 +1070,13 @@ app.get(
   '/api/community/recent',
   requireAdmin,
   asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     const limit = Math.min(100, Math.max(1, Number(req.query.limit || 20)));
+    const rawType = String(req.query.type || 'all');
+    const scanType = rawType === 'qr_image' || rawType === 'url_direct' ? rawType : 'all';
     const user = req.currentUser;
     const { voterKey } = resolveVoterKey(user, req.cookies.quishing_client);
-    const rows = await db.getRecentScans(limit);
+    const rows = await db.getRecentScans(limit, scanType);
     return res.json({ items: await db.hydrateScans(rows, voterKey) });
   })
 );

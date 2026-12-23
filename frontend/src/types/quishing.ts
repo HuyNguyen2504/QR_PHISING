@@ -44,6 +44,7 @@ export interface ScanResult {
   scan_id: string;
   user_id: number | null;
   created_at_utc: string;
+  scan_type?: 'qr_image' | 'url_direct';
   image_url: string;
   image_sha256: string;
   decoded_ok: boolean;
