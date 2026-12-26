@@ -1151,7 +1151,7 @@ export default function HomePage() {
                         </strong>
                       </div>
                       <div className="risk-gradient-track">
-                        {[10, 30, 50, 70].map((mark) => (
+                        {[20, 35, 50, 70].map((mark) => (
                           <span
                             key={mark}
                             className="risk-segment-divider"
@@ -1164,7 +1164,7 @@ export default function HomePage() {
                         <span className="risk-ruler-tick" style={{ left: '0%' }}>
                           0%
                         </span>
-                        {[10, 30, 50, 70].map((mark) => (
+                        {[20, 35, 50, 70].map((mark) => (
                           <span
                             key={mark}
                             className="risk-ruler-tick"

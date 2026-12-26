@@ -14,15 +14,16 @@ function lerp(a: number, b: number, t: number): number {
   return Math.round(a + (b - a) * Math.max(0, Math.min(1, t)));
 }
 
-/** Smoothly interpolate RGB color aligned to exact 0%-10%-30%-50%-70%-100% risk segments. */
+/** Smoothly interpolate RGB color aligned to exact 0%-20%-35%-50%-70%-100% risk segments. */
 export function interpolateRiskColor(prob: number): string {
   const p = Math.max(0, Math.min(1, prob));
   const stops: Array<[number, [number, number, number]]> = [
-    [0.0, [16, 185, 129]],   // 0%: #10b981 green
-    [0.1, [34, 197, 94]],    // 10%: #22c55e emerald-green
-    [0.3, [234, 179, 8]],    // 30%: #eab308 yellow
-    [0.5, [249, 115, 22]],   // 50%: #f97316 orange
-    [0.7, [239, 68, 68]],    // 70%: #ef4444 red
+    [0.0, [16, 185, 129]],   // 0%: #10b981 green (An toàn)
+    [0.2, [34, 197, 94]],    // 20%: #22c55e emerald-green
+    [0.35, [132, 204, 22]],  // 35%: #84cc16 lime-green (Nguy cơ thấp)
+    [0.5, [234, 179, 8]],    // 50%: #eab308 yellow (Nguy cơ tiềm ẩn)
+    [0.7, [249, 115, 22]],   // 70%: #f97316 orange (Nguy cơ cao)
+    [0.85, [239, 68, 68]],   // 85%: #ef4444 red (Nguy hiểm)
     [1.0, [185, 28, 28]],    // 100%: #b91c1c deep red
   ];
   for (let i = 0; i < stops.length - 1; i++) {
@@ -42,11 +43,11 @@ export const RISK_SEGMENTS: Array<{
   shortLabel: string;
   dotColor: string;
 }> = [
-  { tierKey: 'very_safe', rangeLabel: '0% – 10%', shortLabel: 'Rất an toàn', dotColor: '#10b981' },
-  { tierKey: 'potential', rangeLabel: '10% – 30%', shortLabel: 'Tiềm ẩn', dotColor: '#84cc16' },
-  { tierKey: 'high_caution', rangeLabel: '30% – 50%', shortLabel: 'Nguy cơ cao', dotColor: '#eab308' },
-  { tierKey: 'malicious', rangeLabel: '50% – 70%', shortLabel: 'Độc hại', dotColor: '#f97316' },
-  { tierKey: 'critical', rangeLabel: '70% – 100%', shortLabel: 'Cực kỳ nguy hiểm', dotColor: '#ef4444' },
+  { tierKey: 'very_safe', rangeLabel: '0% – 20%', shortLabel: 'An toàn', dotColor: '#10b981' },
+  { tierKey: 'potential', rangeLabel: '20% – 35%', shortLabel: 'Nguy cơ thấp', dotColor: '#84cc16' },
+  { tierKey: 'high_caution', rangeLabel: '35% – 50%', shortLabel: 'Nguy cơ tiềm ẩn', dotColor: '#eab308' },
+  { tierKey: 'malicious', rangeLabel: '50% – 70%', shortLabel: 'Nguy cơ cao', dotColor: '#f97316' },
+  { tierKey: 'critical', rangeLabel: '70% – 100%', shortLabel: 'Nguy hiểm', dotColor: '#ef4444' },
 ];
 
 export function getRiskTier(
@@ -59,7 +60,7 @@ export function getRiskTier(
       rangeLabel: 'Không áp dụng',
       headline:
         predictedLabel === 'NON_URL' ? 'MÃ QR KHÔNG CHỨA URL' : 'KHÔNG THỂ GIẢI MÃ QR',
-      advice: 'Chỉ phân loại rủi ro đối với mã QR chứa đường dẫn HTTP/HTTPS hợp lệ.',
+      advice: 'Chỉ phân loại rủi ro đối với mã QR hoặc đường dẫn HTTP/HTTPS hợp lệ.',
       color: '#f59e0b',
       textColor: '#fde68a',
       bg: 'rgba(245, 158, 11, 0.14)',
@@ -71,12 +72,12 @@ export function getRiskTier(
   const pct = probPhishing * 100;
   const smoothColor = interpolateRiskColor(probPhishing);
 
-  if (pct < 10) {
+  if (pct < 20) {
     return {
       tierKey: 'very_safe',
-      rangeLabel: '0% – 10%',
-      headline: 'RẤT AN TOÀN',
-      advice: 'Liên kết có mức độ rủi ro rất thấp (0% – 10%), an toàn để truy cập.',
+      rangeLabel: '0% – 20%',
+      headline: 'AN TOÀN',
+      advice: 'Liên kết có mức độ rủi ro thấp (0% – 20%), an toàn để truy cập.',
       color: smoothColor,
       textColor: '#6ee7b7',
       bg: 'rgba(16, 185, 129, 0.15)',
@@ -85,13 +86,13 @@ export function getRiskTier(
     };
   }
 
-  if (pct < 30) {
+  if (pct < 35) {
     return {
       tierKey: 'potential',
-      rangeLabel: '10% – 30%',
-      headline: 'CÓ NGUY CƠ TIỀM ẨN',
+      rangeLabel: '20% – 35%',
+      headline: 'NGUY CƠ THẤP',
       advice:
-        'Mức độ rủi ro 10% – 30%: Đường link tương đối an toàn nhưng vẫn có dấu hiệu nhẹ cần lưu ý, hãy kiểm tra kỹ tên miền trước khi mở.',
+        'Mức độ rủi ro 20% – 35%: Liên kết tương đối an toàn nhưng có vài dấu hiệu nhẹ cần chú ý, hãy kiểm tra tên miền trước khi mở.',
       color: smoothColor,
       textColor: '#bef264',
       bg: 'rgba(132, 204, 22, 0.15)',
@@ -103,10 +104,10 @@ export function getRiskTier(
   if (pct < 50) {
     return {
       tierKey: 'high_caution',
-      rangeLabel: '30% – 50%',
-      headline: 'NGUY CƠ ĐƯỜNG LINK ĐỘC HẠI CAO',
+      rangeLabel: '35% – 50%',
+      headline: 'NGUY CƠ TIỀM ẨN',
       advice:
-        'Mức độ rủi ro 30% – 50%: Nguy cơ đường link độc hại cao, CHỈ ẤN KHI BẠN ĐÃ CHẮC CHẮN đây là nguồn đáng tin cậy.',
+        'Mức độ rủi ro 35% – 50%: Liên kết có nguy cơ tiềm ẩn, hãy thận trọng và chỉ truy cập khi bạn chắc chắn nguồn đáng tin cậy.',
       color: smoothColor,
       textColor: '#fde047',
       bg: 'rgba(234, 179, 8, 0.16)',
@@ -119,9 +120,9 @@ export function getRiskTier(
     return {
       tierKey: 'malicious',
       rangeLabel: '50% – 70%',
-      headline: 'ĐƯỜNG LINK ĐỘC HẠI',
+      headline: 'NGUY CƠ CAO',
       advice:
-        'Cảnh báo 50% – 70%: Đường link mang nhiều đặc trưng độc hại / giả mạo, khuyến nghị KHÔNG truy cập.',
+        'Cảnh báo 50% – 70%: Nguy cơ đường link độc hại / giả mạo cao, khuyến nghị KHÔNG truy cập.',
       color: smoothColor,
       textColor: '#fdba74',
       bg: 'rgba(249, 115, 22, 0.18)',
@@ -133,9 +134,9 @@ export function getRiskTier(
   return {
     tierKey: 'critical',
     rangeLabel: '70% – 100%',
-    headline: 'CỰC KỲ NGUY HIỂM — ĐƯỜNG LINK LỪA ĐẢO',
+    headline: 'NGUY HIỂM — ĐƯỜNG LINK LỪA ĐẢO',
     advice:
-      'Cảnh báo mức đỏ (70% – 100%): Đường link độc hại / lừa đảo mức độ nghiêm trọng, TUYỆT ĐỐI KHÔNG TRUY CẬP hoặc cung cấp thông tin cá nhân.',
+      'Cảnh báo mức đỏ (70% – 100%): Đường link nguy hiểm / lừa đảo mức độ nghiêm trọng, TUYỆT ĐỐI KHÔNG TRUY CẬP hoặc cung cấp thông tin cá nhân.',
     color: smoothColor,
     textColor: '#fca5a5',
     bg: 'rgba(239, 68, 68, 0.2)',
