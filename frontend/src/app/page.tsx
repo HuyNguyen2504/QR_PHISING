@@ -55,7 +55,7 @@ export default function HomePage() {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoaded, setAuthLoaded] = useState(false);
   const [modelSubtitle, setModelSubtitle] = useState(
-    'Next.js Frontend + Node.js Backend + DistilBERT & URL Expansion'
+    // 'Next.js Frontend + Node.js Backend + DistilBERT & URL Expansion'
   );
 
   // Auth modal
