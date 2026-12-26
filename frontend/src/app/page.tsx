@@ -88,10 +88,8 @@ export default function HomePage() {
   const [cameraStatus, setCameraStatus] = useState('');
   const [currentScan, setCurrentScan] = useState<ScanResult | null>(null);
   const [resultNote, setResultNote] = useState('');
-  const [commentText, setCommentText] = useState('');
 
   // Lists & stats (admin-only for community & eval)
-  const [urlHistoryItems, setUrlHistoryItems] = useState<ScanResult[]>([]);
   const [historyItems, setHistoryItems] = useState<ScanResult[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ScanFilter>('all');
   const [historyNotes, setHistoryNotes] = useState<Record<string, string>>({});
@@ -123,13 +121,6 @@ export default function HomePage() {
     } finally {
       setAuthLoaded(true);
     }
-  }, []);
-
-  const loadUrlHistory = useCallback(async () => {
-    const res = await apiFetch('/api/url-history?limit=10');
-    if (!res.ok) return;
-    const data = await res.json();
-    setUrlHistoryItems(data.items || []);
   }, []);
 
   const loadHistory = useCallback(
@@ -209,7 +200,6 @@ export default function HomePage() {
                 setAuthLoaded(true);
                 showToast(`Đăng nhập bằng Gmail (${exData.user.email}) thành công!`);
               }
-              loadUrlHistory();
               return;
             }
             if (active) {
@@ -238,25 +228,24 @@ export default function HomePage() {
       }
       if (active) {
         await refreshAuth();
-        await loadUrlHistory();
       }
     }
     bootAuth();
     fetch('/api/health')
       .then((r) => r.json())
       .then((h) => {
-        const f1 = h?.model_card?.test_metrics?.f1;
-        if (typeof f1 === 'number') {
-          setModelSubtitle(
-            `Next.js + Node.js + DistilBERT (${String(h.device || 'cpu').toUpperCase()}, Test F1=${(f1 * 100).toFixed(2)}%) + URL Expansion`
-          );
-        }
+        // const f1 = h?.model_card?.test_metrics?.f1;
+        // if (typeof f1 === 'number') {
+        //   setModelSubtitle(
+        //     `Next.js + Node.js + DistilBERT (${String(h.device || 'cpu').toUpperCase()}, Test F1=${(f1 * 100).toFixed(2)}%) + URL Expansion`
+        //   );
+        // }
       })
       .catch(() => { });
     return () => {
       active = false;
     };
-  }, [refreshAuth, loadUrlHistory, showToast]);
+  }, [refreshAuth, showToast]);
 
   useEffect(() => {
     if (!user?.is_admin && (activeTab === 'community' || activeTab === 'eval')) {
@@ -371,7 +360,6 @@ export default function HomePage() {
       setCurrentScan(data);
       setResultNote(data.user_note || '');
       setLastScannedUrlValue(cleaned);
-      loadUrlHistory();
       showToast('Đã mở rộng URL và phân tích đường link thành công!');
     } finally {
       setScanningUrl(false);
@@ -536,20 +524,6 @@ export default function HomePage() {
     }
   }
 
-  async function handlePostComment() {
-    if (!currentScan || !commentText.trim()) return;
-    const res = await apiFetch(`/api/scans/${currentScan.scan_id}/comments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ comment_text: commentText.trim() }),
-    });
-    if (res.ok) {
-      setCommentText('');
-      setCurrentScan(await res.json());
-      showToast('Đã đăng bình luận.');
-    }
-  }
-
   async function handleSaveNote(scanId: string, noteVal: string) {
     const res = await apiFetch(`/api/scans/${scanId}/note`, {
       method: 'PUT',
@@ -597,7 +571,6 @@ export default function HomePage() {
     }
     setAuthModalOpen(false);
     setAuthPass('');
-    loadUrlHistory();
     showToast(authMode === 'login' ? 'Đăng nhập thành công!' : 'Tạo tài khoản thành công!');
   }
 
@@ -617,14 +590,12 @@ export default function HomePage() {
     await apiFetch('/api/auth/logout', { method: 'POST' });
     setStoredSessionToken(null);
     setUser(null);
-    setUrlHistoryItems([]);
     setHistoryItems([]);
     setCommunityItems([]);
     setEvalStats(null);
     setAdminInfo(null);
     setActiveTab('scan');
     showToast('Đã đăng xuất.');
-    loadUrlHistory();
   }
 
   async function handleTransferAdmin(e: React.FormEvent) {
@@ -719,7 +690,7 @@ export default function HomePage() {
               </span>
             </div>
             <button className="btn btn-sm" onClick={() => openScanDetail(s.scan_id)}>
-              Xem chi tiết / Vote &amp; Bình luận
+              Xem chi tiết / Vote
             </button>
           </div>
           <div className="mono" style={{ marginTop: 6 }}>
@@ -732,7 +703,7 @@ export default function HomePage() {
             {s.final_url || '—'}
           </div>
           <div className="muted" style={{ marginTop: 4 }}>
-            Vote: Đúng {s.votes_correct} • Sai {s.votes_incorrect} • Bình luận: {s.comments.length}
+            Vote: Đúng {s.votes_correct} • Sai {s.votes_incorrect}
           </div>
           {allowNoteEdit ? (
             <div className="input-row">
@@ -1027,71 +998,14 @@ export default function HomePage() {
                 </p>
               )}
             </form>
-
-            {urlHistoryItems.length > 0 && (
-              <div className="url-history-panel">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <div className="kv-label" style={{ marginBottom: 0 }}>
-                    Lịch sử kiểm tra đường link gần đây ({urlHistoryItems.length})
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={loadUrlHistory}
-                  >
-                    Làm mới
-                  </button>
-                </div>
-                <div className="url-history-list">
-                  {urlHistoryItems.slice(0, 6).map((item) => {
-                    const t = getRiskTier(item.prob_phishing, item.predicted_label);
-                    return (
-                      <div key={item.scan_id} className="url-history-item">
-                        <div className="url-history-meta">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span
-                              className="badge"
-                              style={{
-                                background: t.color,
-                                color: t.badgeTextColor,
-                                fontSize: '0.7rem',
-                                padding: '2px 7px',
-                              }}
-                            >
-                              {item.prob_phishing !== null
-                                ? `${(item.prob_phishing * 100).toFixed(1)}%`
-                                : item.predicted_label}
-                            </span>
-                            <span className="muted" style={{ fontSize: '0.74rem' }}>
-                              {new Date(item.created_at_utc).toLocaleString('vi-VN')}
-                            </span>
-                          </div>
-                          <div className="mono" style={{ marginTop: 3, fontSize: '0.8rem' }}>
-                            {item.initial_url || item.raw_payload || '—'}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          style={{ flexShrink: 0 }}
-                          onClick={() => openScanDetail(item.scan_id)}
-                        >
-                          Xem
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </div>
 
           <div className="card">
             <h2 style={{ marginTop: 0, fontSize: '1.05rem' }}>Kết quả phân tích</h2>
             {!currentScan ? (
               <div className="muted">
-                Tải lên một ảnh QR ở bên trái để xem: (1) kết quả giải mã &amp; chuẩn hóa URL, (2)
-                liên kết đích thực sự sau chuỗi chuyển hướng HTTP, và (3) dự đoán lừa đảo từ mô
+                Tải lên một ảnh QR ở bên trái để xem kết quả giải mã &amp; chuẩn hóa URL,
+                liên kết đích thực sự sau chuỗi chuyển hướng HTTP, và dự đoán lừa đảo từ mô
                 hình nhẹ <strong>DistilBERT</strong>.
               </div>
             ) : (() => {
@@ -1325,44 +1239,6 @@ export default function HomePage() {
                         </div>
                       )}
                     </div>
-
-                    <div style={{ marginTop: 14 }}>
-                      <div className="kv-label">Bình luận / Góp ý</div>
-                      <div className="input-row">
-                        <input
-                          type="text"
-                          value={commentText}
-                          onChange={(e) => setCommentText(e.target.value)}
-                          placeholder="Nhận xét về kết quả kiểm tra hoặc URL đích..."
-                        />
-                        <button className="btn btn-primary btn-sm" onClick={handlePostComment}>
-                          Gửi
-                        </button>
-                      </div>
-                      {currentScan.comments.length === 0 ? (
-                        <p className="muted">Chưa có bình luận nào.</p>
-                      ) : (
-                        currentScan.comments.map((c) => (
-                          <div key={c.id} className="comment-item">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', fontSize: '0.8rem' }}>
-                              <strong>
-                                {c.author_label}{' '}
-                                {c.vote_snapshot === 'correct' && (
-                                  <span className="badge badge-benign">Vote: Đúng</span>
-                                )}
-                                {c.vote_snapshot === 'incorrect' && (
-                                  <span className="badge badge-phishing">Vote: Sai</span>
-                                )}
-                              </strong>
-                              <span className="muted">
-                                {new Date(c.created_at_utc).toLocaleString('vi-VN')}
-                              </span>
-                            </div>
-                            <div style={{ marginTop: 4 }}>{c.comment_text}</div>
-                          </div>
-                        ))
-                      )}
-                    </div>
                   </div>
                 </div>
               );
@@ -1385,7 +1261,7 @@ export default function HomePage() {
                   <em>(Ví dụ: QR dán ngoài trời bị trầy xước hoặc phản sáng kính.)</em>
                 </li>
                 <li>
-                  <strong>Giới hạn mở rộng liên kết (URL Expansion):</strong> Máy chủ đích chặn
+                  <strong>Giới hạn mở rộng liên kết:</strong> Máy chủ đích chặn
                   bot (<code>403/405</code>), phản hồi chậm quá giới hạn thời gian hoặc chuyển hướng
                   bằng <code>JavaScript</code> có thể khiến hệ thống chưa lấy được liên kết cuối
                   cùng.{' '}
@@ -1405,14 +1281,13 @@ export default function HomePage() {
                   </em>
                 </li>
                 <li>
-                  <strong>Trang đích thay đổi nội dung theo thời gian (Cloaking):</strong> Kẻ xấu
+                  <strong>Trang đích cũ đã bị thay đổi nội dung:</strong> Kẻ xấu
                   có thể cấu hình máy chủ chỉ hiển thị trang lừa đảo sau một khoảng thời gian hoặc
                   chỉ trên thiết bị di động.
                 </li>
               </ul>
               <div>
-                Hãy luôn kiểm tra kỹ tên miền chính thức trước khi đăng nhập/nhập OTP và đóng góp
-                đánh giá <strong>Đúng / Sai</strong> để giúp cải thiện mô hình.
+                Hãy luôn kiểm tra kỹ tên miền chính thức trước khi truy cập.
               </div>
             </div>
           </div>
@@ -1648,13 +1523,14 @@ export default function HomePage() {
             <p className="muted" style={{ margin: '0 0 12px' }}>
               Hệ thống chỉ cho phép <strong>duy nhất 1 tài khoản Admin</strong> tại một thời điểm (mặc định: <code>huynguyen2542004@gmail.com</code>). Sau khi chuyển giao cho tài khoản đã đăng ký khác, tài khoản hiện tại sẽ trở thành người dùng thường và không còn xem được Tab dữ liệu thu thập &amp; đánh giá.
             </p>
-            <form onSubmit={handleTransferAdmin} className="grid-2" style={{ gap: 12 }}>
-              <div>
+            <form onSubmit={handleTransferAdmin} className="admin-transfer-form">
+              <div className="admin-transfer-field">
                 <label className="kv-label" htmlFor="transferEmail">
-                  Tên tài khoản / Email nhận quyền Admin mới (phải đã đăng ký)
+                  Tài khoản / Email nhận quyền Admin
                 </label>
                 <input
                   id="transferEmail"
+                  className="transfer-control"
                   type="text"
                   required
                   value={transferTargetEmail}
@@ -1662,28 +1538,31 @@ export default function HomePage() {
                   placeholder="new_admin hoặc new_admin@gmail.com"
                 />
               </div>
-              <div>
+              <div className="admin-transfer-field">
                 <label className="kv-label" htmlFor="transferPass">
                   {user?.has_password === false
-                    ? 'Nhập lại email Admin hiện tại để xác nhận chuyển giao'
-                    : 'Mật khẩu Admin hiện tại để xác nhận'}
+                    ? 'Email Admin hiện tại (xác nhận)'
+                    : 'Mật khẩu Admin hiện tại'}
                 </label>
-                <div className="input-row" style={{ marginTop: 0 }}>
-                  <input
-                    id="transferPass"
-                    type={user?.has_password === false ? 'email' : 'password'}
-                    required
-                    value={transferPassword}
-                    onChange={(e) => setTransferPassword(e.target.value)}
-                    placeholder={
-                      user?.has_password === false ? user.email : '••••••'
-                    }
-                  />
-                  <button type="submit" className="btn btn-danger" disabled={transferring}>
-                    {transferring ? 'Đang chuyển...' : 'Chuyển quyền Admin'}
-                  </button>
-                </div>
+                <input
+                  id="transferPass"
+                  className="transfer-control"
+                  type={user?.has_password === false ? 'email' : 'password'}
+                  required
+                  value={transferPassword}
+                  onChange={(e) => setTransferPassword(e.target.value)}
+                  placeholder={
+                    user?.has_password === false ? user.email : '••••••'
+                  }
+                />
               </div>
+              <button
+                type="submit"
+                className="btn btn-danger transfer-control transfer-submit-btn"
+                disabled={transferring}
+              >
+                {transferring ? 'Đang chuyển...' : 'Chuyển quyền Admin'}
+              </button>
             </form>
 
             {adminInfo && adminInfo.transfer_logs.length > 0 && (

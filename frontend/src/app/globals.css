@@ -356,6 +356,44 @@ textarea:focus, input:focus { outline: none; border-color: var(--accent); }
 .cm-fp strong { color: #fbbf24; }
 .cm-fn strong { color: #f87171; }
 
+.admin-transfer-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.admin-transfer-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.admin-transfer-field .kv-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 6px;
+}
+.transfer-control {
+  height: 44px;
+  min-height: 44px;
+}
+.transfer-submit-btn {
+  white-space: nowrap;
+  padding: 0 18px;
+}
+@media (max-width: 860px) {
+  .admin-transfer-form {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .admin-transfer-field .kv-label {
+    white-space: normal;
+  }
+  .transfer-submit-btn {
+    width: 100%;
+  }
+}
+
 .disclaimer-box {
   margin-top: 16px;
   padding: 12px 14px;
